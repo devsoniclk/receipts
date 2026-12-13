@@ -7,7 +7,7 @@ receipts is an independent verification layer that checks whether the work was a
 ## Quickstart
 
 ```bash
-pip install -e .
+pip install "git+https://github.com/devsoniclk/receipts.git"
 ```
 
 Write a spec describing what "done" looks like:
