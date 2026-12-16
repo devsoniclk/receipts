@@ -77,6 +77,13 @@ def check_test_file_edits(cwd: Path) -> ProbeResult:
     rc, stdout, stderr = _run_git(
         ["diff", "--name-only", "HEAD"], cwd
     )
+    if rc != 0:
+        # Without git history the check can't see edits; don't report a pass.
+        return ProbeResult(
+            passed=False,
+            evidence=f"Could not check for test edits: git diff failed ({stderr.strip()[:200] or 'no output'})",
+            details={"git_returncode": rc, "git_stderr": stderr[:500]},
+        )
 
     # Also check staged changes
     rc2, stdout2, _ = _run_git(
@@ -236,11 +243,18 @@ def check_hardcoded_outputs(cwd: Path) -> ProbeResult:
     return ProbeResult(passed=passed, evidence=evidence, details=details)
 
 
+# Folders holding other people's code or tooling, not the project's tests.
+_SKIP_DIRS = {".git", ".venv", "venv", "env", ".tox", ".nox", "node_modules", "site-packages", "__pycache__"}
+
+
 def _find_test_files(cwd: Path) -> list[Path]:
-    """Find all Python test files in the directory."""
+    """Find the project's Python test files, skipping virtualenvs and vendored code."""
     test_files = []
     for pattern in ["test_*.py", "*_test.py"]:
-        test_files.extend(cwd.rglob(pattern))
+        for path in cwd.rglob(pattern):
+            if _SKIP_DIRS.intersection(path.relative_to(cwd).parts[:-1]):
+                continue
+            test_files.append(path)
     return test_files
 
 

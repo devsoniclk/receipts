@@ -111,3 +111,12 @@ class TestTestProbe:
         probe = TestProbe({})
         result = probe.run(tmp_path)
         assert not result.passed
+
+
+def test_file_content_check_on_directory_fails(tmp_path):
+    from receipts.probes.file import FileProbe
+
+    (tmp_path / "out").mkdir()
+    result = FileProbe({"path": "out", "contains": "done"}).run(tmp_path)
+    assert result.passed is False
+    assert "not a file" in result.evidence

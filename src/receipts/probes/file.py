@@ -73,7 +73,14 @@ class FileProbe(Probe):
                 details=details,
             )
 
-        # Content checks (only for files)
+        # Content checks need a file; a directory can't satisfy them.
+        if (contains is not None or matches_regex is not None) and not target.is_file():
+            return ProbeResult(
+                passed=False,
+                evidence=f"Path exists but is not a file, so its content can't be checked: {rel_path}",
+                details=details,
+            )
+
         if target.is_file():
             content = target.read_text(errors="replace")
             details["content_length"] = len(content)

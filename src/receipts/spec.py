@@ -35,6 +35,10 @@ def parse_spec(spec_path: str) -> dict[str, Any]:
     if "probes" not in data or not isinstance(data["probes"], list):
         raise ValueError("Task spec must have a 'probes' list")
 
+    # With no probes there is nothing to verify, and the verdict would pass.
+    if not data["probes"]:
+        raise ValueError("Task spec must list at least one probe")
+
     # Normalize probe definitions: each list item is a single-key dict
     normalized_probes = []
     for probe_def in data["probes"]:
