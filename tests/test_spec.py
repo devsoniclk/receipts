@@ -63,3 +63,10 @@ def test_parse_anti_gaming_config(tmp_path):
 
     result = parse_spec(str(spec_file))
     assert result["anti_gaming"]["forbid_test_edits"] is True
+
+
+def test_parse_empty_probes_rejected(tmp_path):
+    spec_file = tmp_path / "task.yaml"
+    spec_file.write_text("goal: Test\nprobes: []\n")
+    with pytest.raises(ValueError, match="at least one probe"):
+        parse_spec(str(spec_file))

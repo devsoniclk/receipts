@@ -112,3 +112,19 @@ class TestRunAntiGaming:
         results = run_anti_gaming(config, tmp_path)
         assert len(results) == 1
         assert results[0].passed
+
+
+def test_test_edit_check_fails_closed_outside_git(tmp_path):
+    (tmp_path / "test_example.py").write_text("def test_pass(): assert True")
+    result = check_test_file_edits(tmp_path)
+    assert result.passed is False
+    assert "Could not check" in result.evidence
+
+
+def test_skip_scan_ignores_virtualenvs(tmp_path):
+    vendored = tmp_path / ".venv" / "lib" / "site-packages" / "pkg"
+    vendored.mkdir(parents=True)
+    (vendored / "test_vendor.py").write_text("import pytest\n@pytest.mark.skip\ndef test_x(): pass\n")
+    (tmp_path / "test_mine.py").write_text("def test_ok(): assert 1 + 1 == 2\n")
+
+    assert check_skipped_tests(tmp_path).passed is True
