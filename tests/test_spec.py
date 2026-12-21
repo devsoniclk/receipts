@@ -81,3 +81,30 @@ def test_a_yaml_typo_is_a_value_error_that_names_the_line(tmp_path):
         parse_spec(str(spec))
     assert "invalid YAML" in str(caught.value)
     assert "line" in str(caught.value)
+
+
+SPEC_HEAD = "goal: g\nprobes:\n  - file:\n      path: README.md\n"
+
+
+def test_an_anti_gaming_section_with_every_check_commented_out_parses(tmp_path):
+    # YAML reads a key with nothing under it as None; that used to reach
+    # run_anti_gaming and crash with AttributeError.
+    spec = tmp_path / "task.yaml"
+    spec.write_text(SPEC_HEAD + "anti_gaming:\n  # forbid_test_edits: true\n")
+    assert parse_spec(str(spec))["anti_gaming"] == {}
+
+
+def test_a_misspelt_anti_gaming_check_is_rejected(tmp_path):
+    # A typo used to drop the check silently, and the verdict passed with
+    # "No anti-gaming checks configured".
+    spec = tmp_path / "task.yaml"
+    spec.write_text(SPEC_HEAD + "anti_gaming:\n  forbid_skiped_tests: true\n")
+    with pytest.raises(ValueError, match="forbid_skiped_tests"):
+        parse_spec(str(spec))
+
+
+def test_an_anti_gaming_section_that_is_not_a_mapping_is_rejected(tmp_path):
+    spec = tmp_path / "task.yaml"
+    spec.write_text(SPEC_HEAD + "anti_gaming:\n  - forbid_test_edits\n")
+    with pytest.raises(ValueError, match="anti_gaming"):
+        parse_spec(str(spec))
