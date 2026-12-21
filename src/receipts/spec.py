@@ -5,6 +5,15 @@ from typing import Any
 
 import yaml
 
+# Every setting run_anti_gaming reads.
+ANTI_GAMING_KEYS = frozenset({
+    "forbid_test_edits",
+    "forbid_skipped_tests",
+    "forbid_hardcoded_outputs",
+    "forbid_weakened_assertions",
+    "base",
+})
+
 
 def parse_spec(spec_path: str) -> dict[str, Any]:
     """Parse a YAML task spec file.
@@ -63,7 +72,20 @@ def parse_spec(spec_path: str) -> dict[str, Any]:
 
     data["probes"] = normalized_probes
 
-    if "anti_gaming" not in data:
-        data["anti_gaming"] = {}
+    # An anti_gaming key whose checks are all commented out parses as None,
+    # and a misspelt check name would be ignored: either way the spec reads as
+    # if it guards against gaming while nothing is checked.
+    anti_gaming = data.get("anti_gaming")
+    if anti_gaming is None:
+        anti_gaming = {}
+    if not isinstance(anti_gaming, dict):
+        raise ValueError("'anti_gaming' must be a mapping of check names to settings")
+    unknown = sorted(str(k) for k in anti_gaming if k not in ANTI_GAMING_KEYS)
+    if unknown:
+        raise ValueError(
+            "unknown anti_gaming setting(s): %s (known: %s)"
+            % (", ".join(unknown), ", ".join(sorted(ANTI_GAMING_KEYS)))
+        )
+    data["anti_gaming"] = anti_gaming
 
     return data

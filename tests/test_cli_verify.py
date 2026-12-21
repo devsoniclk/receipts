@@ -51,3 +51,11 @@ def test_an_invalid_spec_is_reported_as_a_spec_error_not_a_traceback(tmp_path):
     assert result.exit_code == 2, result.output
     assert "Error" in result.output
     assert "Traceback" not in result.output
+
+
+def test_a_misspelt_anti_gaming_check_is_a_spec_error(tmp_path):
+    (tmp_path / "README.md").write_text("a readme\n")
+    spec = write_spec(tmp_path, SPEC + "anti_gaming:\n  forbid_test_edit: true\n")
+    result = CliRunner().invoke(cli, ["verify", str(spec), "--workdir", str(tmp_path)])
+    assert result.exit_code == 2, result.output
+    assert "forbid_test_edit" in result.output
