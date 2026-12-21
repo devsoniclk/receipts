@@ -112,6 +112,13 @@ def check_test_file_edits(cwd: Path, base: str | None = None) -> ProbeResult:
     # touching a single test.
     test_patterns = ["test_*.py", "*_test.py", "tests/", "test/",
                      "conftest.py", "pytest.ini", "tox.ini", "setup.cfg"]
+    # The tests probe reads go test, jest and node --test output, and those
+    # suites keep their tests beside the code: pay_test.go, pay.test.ts,
+    # __tests__/. Outside a tests/ folder none of them matched before.
+    test_patterns += ["*_test.go", "__tests__/"]
+    test_patterns += ["*.%s.%s" % (kind, ext)
+                      for kind in ("test", "spec")
+                      for ext in ("js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts")]
 
     base, base_source = _base_ref(cwd, base)
     if base is None:
