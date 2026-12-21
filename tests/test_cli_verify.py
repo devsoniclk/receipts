@@ -75,3 +75,13 @@ def test_a_probe_that_raises_is_reported_as_a_failed_probe(tmp_path):
     assert first["passed"] is True
     assert second["passed"] is False
     assert "could not run" in second["evidence"]
+def test_a_workdir_that_does_not_exist_is_an_error_not_a_pass(tmp_path):
+    # With a typo in --workdir the skip check found no test files and passed,
+    # and a probe asserting a file is absent passed too.
+    spec = write_spec(tmp_path, (
+        "goal: g\nprobes:\n  - file:\n      path: debug.log\n      exists: false\n"
+        "anti_gaming:\n  forbid_skipped_tests: true\n"
+    ))
+    result = CliRunner().invoke(cli, ["verify", str(spec), "--workdir", str(tmp_path / "typo")])
+    assert result.exit_code == 2, result.output
+    assert "Working directory not found" in result.output

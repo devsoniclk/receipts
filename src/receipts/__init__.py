@@ -15,6 +15,9 @@ def verify(spec_path: str, workdir: Optional[str] = None) -> Verdict:
 
     Returns:
         Verdict with pass/fail, probe results, anti-gaming results, and reasons.
+
+    Raises:
+        FileNotFoundError: If the spec or the working directory does not exist.
     """
     from receipts.spec import parse_spec
     from receipts.probes import run_probe
@@ -22,6 +25,10 @@ def verify(spec_path: str, workdir: Optional[str] = None) -> Verdict:
 
     spec = parse_spec(spec_path)
     cwd = Path(workdir) if workdir else Path(spec_path).parent
+    # A mistyped workdir is not an empty project: the file-scanning checks
+    # found no test files there and passed, and an absent-file probe passed.
+    if not cwd.is_dir():
+        raise FileNotFoundError(f"Working directory not found: {cwd}")
 
     # Run probes
     probe_results = []
