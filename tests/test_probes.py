@@ -1,6 +1,7 @@
 """Tests for probes."""
 
 import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -172,3 +173,56 @@ class TestTestProbeRunsSomething:
         result = probe.run(tmp_path)
         assert result.passed
         assert result.details["total"] == 1
+
+
+class TestTestProbeEverythingSkipped:
+    """Skipping every test exits 0 and checks nothing, like running none."""
+
+    def _suite(self, tmp_path, decorator):
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "tests" / "test_pay.py").write_text(
+            "import unittest\n\n"
+            "class T(unittest.TestCase):\n"
+            f"    {decorator}\n"
+            "    def test_pay(self):\n"
+            "        self.assertEqual(1, 2)\n"
+            "    def test_refund(self):\n"
+            "        self.assertEqual(1, 1)\n"
+        )
+
+    def test_a_unittest_run_that_skipped_everything_fails(self, tmp_path):
+        # "Ran 1 test ... OK (skipped=1)" used to read as one passing test.
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "tests" / "test_pay.py").write_text(
+            "import unittest\n\n"
+            "class T(unittest.TestCase):\n"
+            "    @unittest.skip('later')\n"
+            "    def test_pay(self):\n"
+            "        self.assertEqual(1, 2)\n"
+        )
+        result = TestProbe({"cmd": f"{sys.executable} -m unittest discover -s tests"}).run(tmp_path)
+        assert not result.passed
+        assert "skipped" in result.evidence
+        assert result.details["passed"] == 0
+
+    def test_a_pytest_run_that_skipped_everything_says_so(self, tmp_path):
+        (tmp_path / "test_pay.py").write_text(
+            "import pytest\n\n@pytest.mark.skip\ndef test_pay():\n    assert 1 == 2\n"
+        )
+        result = TestProbe({"cmd": f"{sys.executable} -m pytest -q -p no:cacheprovider"}).run(tmp_path)
+        assert not result.passed
+        assert "every test the command found was skipped" in result.evidence
+
+    def test_a_jest_run_that_skipped_everything_fails(self, tmp_path):
+        # jest exits 0 here, and the "3 total" alone read as three tests run.
+        probe = TestProbe({"cmd": "echo 'Tests:       2 skipped, 1 todo, 3 total'"})
+        result = probe.run(tmp_path)
+        assert not result.passed
+        assert result.details["skipped"] == 3
+
+    def test_a_run_with_some_skips_still_passes(self, tmp_path):
+        self._suite(tmp_path, "@unittest.skip('later')")
+        result = TestProbe({"cmd": f"{sys.executable} -m unittest discover -s tests"}).run(tmp_path)
+        assert result.passed, result.evidence
+        assert result.details["passed"] == 1
+        assert result.details["skipped"] == 1
