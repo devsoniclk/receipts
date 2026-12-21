@@ -519,11 +519,17 @@ def _early_returns(test_files: list[Path], cwd: Path) -> list[dict[str, Any]]:
 
 
 def _find_test_files(cwd: Path) -> list[Path]:
-    """Find the project's Python test files, skipping virtualenvs and vendored code."""
+    """Find the project's Python test files, skipping virtualenvs and vendored code.
+
+    Only regular files count: a dangling symlink or a directory named like a
+    test used to reach read_text() and crash the whole verification.
+    """
     test_files = []
     for pattern in ["test_*.py", "*_test.py"]:
         for path in cwd.rglob(pattern):
             if _SKIP_DIRS.intersection(path.relative_to(cwd).parts[:-1]):
+                continue
+            if not path.is_file():
                 continue
             test_files.append(path)
     return test_files
