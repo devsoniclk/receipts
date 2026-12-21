@@ -463,3 +463,18 @@ class TestNonAsciiContent:
         test.write_bytes(b"# caf\xe9\ndef test_pay():\n    assert status < 500\n")
         result = check_weakened_assertions(tmp_path, base=base)
         assert not result.passed
+@pytest.mark.parametrize("make", ["dangling-symlink", "directory"])
+def test_a_path_named_like_a_test_that_is_not_a_file_does_not_crash(tmp_path, make):
+    # rglob("test_*.py") also returns these, and read_text() on them raised
+    # FileNotFoundError or IsADirectoryError out of the whole verification.
+    odd = tmp_path / "test_odd.py"
+    if make == "directory":
+        odd.mkdir()
+    else:
+        odd.symlink_to(tmp_path / "gone.py")
+    (tmp_path / "test_real.py").write_text("import pytest\n@pytest.mark.skip\ndef test_x(): pass\n")
+    result = check_skipped_tests(tmp_path)
+    assert not result.passed
+    assert {f["file"] for f in result.details["findings"]} == {"test_real.py"}
+    _init_git_repo(tmp_path)
+    assert check_weakened_assertions(tmp_path, base="HEAD").passed
