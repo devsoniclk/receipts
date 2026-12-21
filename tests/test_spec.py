@@ -108,3 +108,30 @@ def test_an_anti_gaming_section_that_is_not_a_mapping_is_rejected(tmp_path):
     spec.write_text(SPEC_HEAD + "anti_gaming:\n  - forbid_test_edits\n")
     with pytest.raises(ValueError, match="anti_gaming"):
         parse_spec(str(spec))
+
+@pytest.mark.parametrize("probe", [
+    "  - http:\n      url: http://localhost:8000/health\n      expect_stauts: 404\n",
+    "  - file:\n      path: README.md\n      contain: done\n",
+    "  - tests:\n      cmd: pytest\n      must-pass: true\n",
+], ids=["http", "file", "tests"])
+def test_a_misspelt_probe_setting_is_rejected(tmp_path, probe):
+    # A typo used to be ignored, so the probe ran without the check its
+    # author wrote and could pass on any response or any file.
+    spec = tmp_path / "task.yaml"
+    spec.write_text("goal: g\nprobes:\n" + probe)
+    with pytest.raises(ValueError, match="unknown setting"):
+        parse_spec(str(spec))
+
+
+def test_every_documented_probe_setting_is_accepted(tmp_path):
+    spec = tmp_path / "task.yaml"
+    spec.write_text(
+        "goal: g\nprobes:\n"
+        "  - shell: {cmd: make, exit_code: 0, timeout: 5, working_dir: .}\n"
+        "  - http: {url: 'http://x', method: GET, expect_status: 200,"
+        " expect_json: {a: 1}, json_path: a, json_path_value: 1, timeout: 5}\n"
+        "  - file: {path: a, exists: true, contains: b, matches_regex: c, is_dir: false}\n"
+        "  - tests: {cmd: pytest, must_pass: true, timeout: 5, working_dir: .,"
+        " require_test_count: false}\n"
+    )
+    assert len(parse_spec(str(spec))["probes"]) == 4
