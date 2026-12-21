@@ -70,6 +70,34 @@ class TestCheckTestFileEdits:
             "[tool.pytest.ini_options]\naddopts = '-k not test_payment'\n")
         assert not check_test_file_edits(tmp_path).passed
 
+    @pytest.mark.parametrize("name", [
+        "pay/pay_test.go",
+        "src/pay.test.ts",
+        "src/pay.spec.js",
+        "src/__tests__/pay.js",
+    ])
+    def test_an_edited_go_or_javascript_test_file_is_found(self, tmp_path, name):
+        # Go and JavaScript keep tests beside the code, outside tests/, and
+        # none of these names matched a pattern, so editing them passed.
+        _init_git_repo(tmp_path)
+        test = tmp_path / name
+        test.parent.mkdir(parents=True)
+        test.write_text("original\n")
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "add"], cwd=tmp_path, capture_output=True)
+        test.write_text("weakened\n")
+        result = check_test_file_edits(tmp_path)
+        assert not result.passed
+        assert name in result.details["modified_tests"]
+
+    @pytest.mark.parametrize("name", ["src/pay.ts", "pay/pay.go", "openapi.spec.json"])
+    def test_go_and_javascript_source_is_not_a_test_edit(self, tmp_path, name):
+        _init_git_repo(tmp_path)
+        source = tmp_path / name
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("x\n")
+        assert check_test_file_edits(tmp_path).passed
+
     def test_edited_tests_dir(self, tmp_path):
         _init_git_repo(tmp_path)
         tests_dir = tmp_path / "tests"
