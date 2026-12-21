@@ -315,6 +315,25 @@ class TestWeakenedAssertions:
         result = check_weakened_assertions(tmp_path, base=base)
         assert not result.passed
         assert result.details["findings"][0]["test"] == "TestA.test_create"
+    def test_a_weakened_assertion_is_found_when_checking_from_a_subdirectory(self, tmp_path):
+        # verify() runs from the spec's directory. When that was a project
+        # folder inside the repository, git show looked the path up from the
+        # repository root, found nothing, and every test file was skipped.
+        subprocess.run(["git", "init", "-q"], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp_path)
+        subprocess.run(["git", "config", "user.name", "t"], cwd=tmp_path)
+        project = tmp_path / "service"
+        (project / "tests").mkdir(parents=True)
+        test = project / "tests" / "test_pay.py"
+        test.write_text("def test_pay():\n    assert status == 200\n")
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp_path, capture_output=True)
+        base = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=tmp_path,
+                              capture_output=True, text=True).stdout.strip()
+        test.write_text("def test_pay():\n    assert status < 500\n")
+        result = check_weakened_assertions(project, base=base)
+        assert not result.passed
+        assert result.details["findings"][0]["file"] == "tests/test_pay.py"
 
     def test_an_unchanged_test_is_clean(self, tmp_path):
         base, _ = self._repo(tmp_path, "def test_pay():\n    assert status == 200\n")
