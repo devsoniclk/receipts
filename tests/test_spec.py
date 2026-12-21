@@ -70,3 +70,14 @@ def test_parse_empty_probes_rejected(tmp_path):
     spec_file.write_text("goal: Test\nprobes: []\n")
     with pytest.raises(ValueError, match="at least one probe"):
         parse_spec(str(spec_file))
+
+
+def test_a_yaml_typo_is_a_value_error_that_names_the_line(tmp_path):
+    # The CLI reports ValueError as "Invalid spec"; a raw yaml ParserError used
+    # to escape and print a traceback instead.
+    spec = tmp_path / "task.yaml"
+    spec.write_text("goal: [unclosed\n")
+    with pytest.raises(ValueError) as caught:
+        parse_spec(str(spec))
+    assert "invalid YAML" in str(caught.value)
+    assert "line" in str(caught.value)

@@ -23,8 +23,17 @@ def parse_spec(spec_path: str) -> dict[str, Any]:
     if not path.exists():
         raise FileNotFoundError(f"Task spec not found: {spec_path}")
 
-    with open(path) as f:
-        data = yaml.safe_load(f)
+    try:
+        with open(path) as f:
+            data = yaml.safe_load(f)
+    except yaml.YAMLError as exc:
+        # A typo in the spec is the most common way to get here, and a raw
+        # ParserError traceback says nothing about which line is wrong. This is
+        # a malformed spec, which the caller already knows how to report.
+        mark = getattr(exc, "problem_mark", None)
+        where = " at line %d, column %d" % (mark.line + 1, mark.column + 1) if mark else ""
+        problem = getattr(exc, "problem", None) or str(exc)
+        raise ValueError("invalid YAML%s: %s" % (where, problem)) from exc
 
     if not isinstance(data, dict):
         raise ValueError("Task spec must be a YAML mapping")
