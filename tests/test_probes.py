@@ -226,3 +226,26 @@ class TestTestProbeEverythingSkipped:
         assert result.passed, result.evidence
         assert result.details["passed"] == 1
         assert result.details["skipped"] == 1
+class TestGoTestOutput:
+    # Real `go test ./...` output for a package whose only test function was
+    # renamed testPay, so go found nothing to run and still exited 0.
+    NO_TESTS = "ok  \texample.com/pay\t0.011s [no tests to run]\n"
+
+    def test_a_package_with_no_tests_to_run_is_not_a_passing_test(self, tmp_path):
+        probe = TestProbe({"cmd": "printf '%s' '" + self.NO_TESTS + "'"})
+        result = probe.run(tmp_path)
+        assert not result.passed
+        assert "ran no tests" in result.evidence
+
+    def test_cached_no_tests_lines_do_not_count_either(self):
+        info = TestProbe({"cmd": "x"})._parse_output(
+            "ok  \texample.com/pay\t(cached) [no tests to run]\n"
+            "ok  \texample.com/ledger\t0.004s\n"
+        )
+        assert info["total"] == 1
+
+    def test_packages_that_ran_tests_still_count(self, tmp_path):
+        probe = TestProbe({"cmd": "printf 'ok  \\texample.com/pay\\t0.004s\\n'"})
+        result = probe.run(tmp_path)
+        assert result.passed, result.evidence
+        assert result.details["total"] == 1
