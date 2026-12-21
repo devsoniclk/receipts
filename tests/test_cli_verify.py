@@ -59,3 +59,19 @@ def test_a_misspelt_anti_gaming_check_is_a_spec_error(tmp_path):
     result = CliRunner().invoke(cli, ["verify", str(spec), "--workdir", str(tmp_path)])
     assert result.exit_code == 2, result.output
     assert "forbid_test_edit" in result.output
+def test_a_probe_that_raises_is_reported_as_a_failed_probe(tmp_path):
+    # An invalid regex raised re.error out of verify(), so the command
+    # printed a traceback and never reported the other probes.
+    (tmp_path / "README.md").write_text("a readme\n")
+    spec = write_spec(tmp_path, SPEC + (
+        "  - file:\n"
+        "      path: README.md\n"
+        "      matches_regex: \"(unclosed\"\n"
+    ))
+    result = CliRunner().invoke(cli, ["verify", str(spec), "--json", "--workdir", str(tmp_path)])
+    assert result.exit_code == 1, result.output
+    verdict = json.loads(result.output)
+    first, second = verdict["probe_results"]
+    assert first["passed"] is True
+    assert second["passed"] is False
+    assert "could not run" in second["evidence"]

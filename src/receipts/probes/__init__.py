@@ -32,7 +32,17 @@ def run_probe(probe_def: dict[str, Any], cwd: Path) -> ProbeResult:
             details={"type": probe_type},
         )
 
-    return runner(probe_def, cwd)
+    # One probe that raises, for example on an invalid matches_regex, used to
+    # abort the whole verification with a traceback and no verdict at all.
+    # Report it as that probe failing, and let the others run.
+    try:
+        return runner(probe_def, cwd)
+    except Exception as e:
+        return ProbeResult(
+            passed=False,
+            evidence=f"{probe_type} probe could not run: {type(e).__name__}: {e}",
+            details={"type": probe_type, "error": f"{type(e).__name__}: {e}"},
+        )
 
 
 def _run_shell(config: dict, cwd: Path) -> ProbeResult:
