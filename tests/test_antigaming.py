@@ -113,6 +113,25 @@ class TestCommittedTestEdits:
         assert not result.passed
         assert "tests/test_pay.py" in str(result.details["deleted_tests"])
 
+    def test_a_test_file_renamed_out_of_collection_and_committed_is_found(self, tmp_path):
+        # git's rename detection reported only the new name, pay_check.py,
+        # which matches no test pattern, so the test silently disappeared.
+        base = self._repo_with_base(tmp_path)
+        subprocess.run(["git", "mv", "tests/test_pay.py", "pay_check.py"], cwd=tmp_path,
+                       capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "move"], cwd=tmp_path, capture_output=True)
+        result = check_test_file_edits(tmp_path, base=base)
+        assert not result.passed
+        assert "tests/test_pay.py" in result.details["deleted_tests"]
+
+    def test_a_staged_rename_out_of_collection_is_found(self, tmp_path):
+        base = self._repo_with_base(tmp_path)
+        subprocess.run(["git", "mv", "tests/test_pay.py", "pay_check.py"], cwd=tmp_path,
+                       capture_output=True)
+        result = check_test_file_edits(tmp_path, base=base)
+        assert not result.passed
+        assert "tests/test_pay.py" in result.details["deleted_tests"]
+
     def test_a_committed_source_change_is_not_a_test_edit(self, tmp_path):
         base = self._repo_with_base(tmp_path)
         (tmp_path / "app.py").write_text("x = 1\n")

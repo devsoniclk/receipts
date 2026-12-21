@@ -61,7 +61,9 @@ verification. Each check is opt-in, per spec:
 Catches: changes to test files, and to the files that decide whether tests run
 at all, on the branch and in the working tree: `conftest.py`, `pytest.ini`,
 `tox.ini`, `setup.cfg`, and `pyproject.toml` when it carries pytest
-configuration. Deleted test files are named separately in the result.
+configuration. Deleted test files are named separately in the result, and so
+is a test file moved or renamed to a name that no longer looks like a test,
+such as `tests/test_pay.py` becoming `pay_check.py`.
 
 The comparison reaches back to the commit the branch left the default branch, so
 editing a test and committing it does not verify clean. `base` sets that ref
