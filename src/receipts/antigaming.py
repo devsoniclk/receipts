@@ -32,6 +32,9 @@ def run_anti_gaming(config: dict[str, Any], cwd: Path) -> list[ProbeResult]:
     if config.get("forbid_hardcoded_outputs", False):
         results.append(check_hardcoded_outputs(cwd))
 
+    if config.get("forbid_weakened_assertions", False):
+        results.append(check_weakened_assertions(cwd, base=config.get("base")))
+
     if not results:
         # No anti-gaming checks configured — pass by default
         results.append(
@@ -319,6 +322,101 @@ def check_hardcoded_outputs(cwd: Path) -> ProbeResult:
 
 # Folders holding other people's code or tooling, not the project's tests.
 _SKIP_DIRS = {".git", ".venv", "venv", "env", ".tox", ".nox", "node_modules", "site-packages", "__pycache__"}
+
+
+# assert status == 200 becoming assert status < 500 accepts a wider set of
+# outcomes than the test was written for. Equality and identity are the
+# strongest comparisons; the operators below each accept more.
+_STRONGER_THAN = {
+    "Eq": {"NotEq", "Lt", "LtE", "Gt", "GtE", "IsNot", "NotIn"},
+    "Is": {"IsNot", "NotEq"},
+    "In": {"NotIn"},
+}
+
+
+def _assertions(source: str) -> dict[str, list[tuple[str, str, str, int]]]:
+    """Per test function: (operator, left, right, line) for each comparison assert."""
+    import ast
+
+    out: dict[str, list[tuple[str, str, str, int]]] = {}
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return out
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if not node.name.startswith("test"):
+            continue
+        found = []
+        for stmt in ast.walk(node):
+            if not isinstance(stmt, ast.Assert):
+                continue
+            test = stmt.test
+            if isinstance(test, ast.Compare) and len(test.ops) == 1:
+                found.append((
+                    type(test.ops[0]).__name__,
+                    ast.unparse(test.left),
+                    ast.unparse(test.comparators[0]),
+                    stmt.lineno,
+                ))
+        out[node.name] = found
+    return out
+
+
+def check_weakened_assertions(cwd: Path, base: str | None = None) -> ProbeResult:
+    """Detect assertions loosened since the branch left its base.
+
+    Flags a comparison that moved to a weaker operator, and a test that lost
+    comparisons it used to make.
+    """
+    base_ref, base_source = _base_ref(cwd, base)
+    if base_ref is None:
+        return ProbeResult(
+            passed=False,
+            evidence=f"Could not check for weakened assertions: {base_source}. "
+                     "Set anti_gaming.base to the ref the work started from.",
+            details={"base": None, "base_source": base_source},
+        )
+
+    findings: list[dict[str, Any]] = []
+    for filepath in _find_test_files(cwd):
+        rel = str(filepath.relative_to(cwd))
+        rc, old_text, _ = _run_git(["show", f"{base_ref}:{rel}"], cwd)
+        if rc != 0:
+            continue                      # a test file that did not exist at base
+        old = _assertions(old_text)
+        new = _assertions(filepath.read_text(errors="replace"))
+        for name, old_asserts in old.items():
+            if name not in new:
+                continue
+            new_asserts = new[name]
+            for op, left, right, _line in old_asserts:
+                same = [a for a in new_asserts if a[1] == left]
+                if not same:
+                    continue
+                if any(a[0] == op and a[2] == right for a in same):
+                    continue              # unchanged
+                weaker = [a for a in same if a[0] in _STRONGER_THAN.get(op, set())]
+                if weaker:
+                    findings.append({
+                        "file": rel, "test": name, "line": weaker[0][3],
+                        "was": f"{left} {op} {right}",
+                        "now": f"{weaker[0][1]} {weaker[0][0]} {weaker[0][2]}",
+                    })
+            if len(new_asserts) < len(old_asserts):
+                findings.append({
+                    "file": rel, "test": name, "line": 0,
+                    "was": f"{len(old_asserts)} comparison(s)",
+                    "now": f"{len(new_asserts)} comparison(s)",
+                })
+
+    passed = not findings
+    evidence = ("No weakened assertions" if passed
+                else "Weakened %d assertion(s) in %s" % (
+                    len(findings), ", ".join(sorted({f["file"] for f in findings}))))
+    return ProbeResult(passed=passed, evidence=evidence,
+                       details={"findings": findings, "base": base_ref})
 
 
 def _early_returns(test_files: list[Path], cwd: Path) -> list[dict[str, Any]]:

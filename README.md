@@ -82,10 +82,18 @@ way round, `assert "literal" == value`.
 Does not catch: the literal held in a variable first, `assertTrue(value ==
 "literal")`, or an expectation computed by the same code that is under test.
 
+### Weakened assertions (`forbid_weakened_assertions`)
+
+Catches: a comparison that moved to a weaker operator since the branch left its
+base, such as `assert status == 200` becoming `assert status < 500` or
+`assert status != 500`, and a test that lost comparisons it used to make.
+
+Does not catch: an assertion replaced by a different expression entirely, a
+literal moved into a variable, or a test rewritten wholesale. It compares the
+comparisons, not the intent.
+
 ### Not implemented
 
-- Weakened assertions: `assert status == 200` becoming `assert status < 500`. An
-  earlier version of this README claimed this was checked; it is not.
 - A test renamed out of collection, e.g. `test_pay` becoming `_test_pay`.
 - A hard-coded expectation held in a variable before the comparison.
 
@@ -127,6 +135,7 @@ anti_gaming:
   forbid_test_edits: true
   forbid_skipped_tests: true
   forbid_hardcoded_outputs: true
+  forbid_weakened_assertions: true
   base: origin/main        # optional: the ref the work started from
 ```
 

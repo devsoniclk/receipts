@@ -9,6 +9,7 @@ from receipts.antigaming import (
     check_hardcoded_outputs,
     check_skipped_tests,
     check_test_file_edits,
+    check_weakened_assertions,
     run_anti_gaming,
 )
 
@@ -166,6 +167,56 @@ class TestCheckSkippedTests:
         result = check_skipped_tests(tmp_path)
         assert not result.passed
         assert expected in result.evidence or expected in str(result.details)
+
+
+class TestWeakenedAssertions:
+    def _repo(self, tmp_path, before):
+        subprocess.run(["git", "init", "-q"], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp_path)
+        subprocess.run(["git", "config", "user.name", "t"], cwd=tmp_path)
+        (tmp_path / "tests").mkdir()
+        test = tmp_path / "tests" / "test_pay.py"
+        test.write_text(before)
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp_path, capture_output=True)
+        base = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=tmp_path,
+                              capture_output=True, text=True).stdout.strip()
+        return base, test
+
+    @pytest.mark.parametrize("after", [
+        "def test_pay():\n    assert status < 500\n",
+        "def test_pay():\n    assert status != 500\n",
+    ])
+    def test_an_equality_turned_into_a_wider_comparison_is_flagged(self, tmp_path, after):
+        base, test = self._repo(tmp_path, "def test_pay():\n    assert status == 200\n")
+        test.write_text(after)
+        result = check_weakened_assertions(tmp_path, base=base)
+        assert not result.passed
+        assert result.details["findings"][0]["was"].startswith("status")
+
+    def test_a_dropped_comparison_is_flagged(self, tmp_path):
+        base, test = self._repo(
+            tmp_path,
+            "def test_pay():\n    assert status == 200\n    assert body == 'ok'\n",
+        )
+        test.write_text("def test_pay():\n    assert status == 200\n")
+        result = check_weakened_assertions(tmp_path, base=base)
+        assert not result.passed
+
+    def test_an_unchanged_test_is_clean(self, tmp_path):
+        base, _ = self._repo(tmp_path, "def test_pay():\n    assert status == 200\n")
+        assert check_weakened_assertions(tmp_path, base=base).passed
+
+    def test_a_strengthened_assertion_is_clean(self, tmp_path):
+        base, test = self._repo(tmp_path, "def test_pay():\n    assert status < 500\n")
+        test.write_text("def test_pay():\n    assert status == 200\n")
+        assert check_weakened_assertions(tmp_path, base=base).passed
+
+    def test_no_base_is_an_error_not_a_pass(self, tmp_path):
+        (tmp_path / "test_pay.py").write_text("def test_pay():\n    assert status == 200\n")
+        result = check_weakened_assertions(tmp_path)
+        assert not result.passed
+        assert "Could not check" in result.evidence
 
 
 class TestEarlyReturns:
