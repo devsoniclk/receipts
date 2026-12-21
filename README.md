@@ -128,7 +128,6 @@ anti_gaming:
   forbid_skipped_tests: true
   forbid_hardcoded_outputs: true
   base: origin/main        # optional: the ref the work started from
-  base: origin/main        # optional: the ref the work started from
 ```
 
 ## License
