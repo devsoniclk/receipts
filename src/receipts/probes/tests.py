@@ -107,6 +107,11 @@ class TestProbe(Probe):
             elif total == 0:
                 passed = False
                 reasons.append("the command ran no tests")
+            elif test_info.get("skipped", 0) >= total:
+                # Skipping every test exits 0 under unittest, jest and pytest,
+                # and checks exactly as much as running none.
+                passed = False
+                reasons.append("every test the command found was skipped")
 
         ran = test_info.get("total")
         evidence = f"Tests ({cmd}): {test_info.get('passed', '?')} passed"
@@ -161,8 +166,13 @@ class TestProbe(Probe):
             total = int(ran_match.group(1))
             info["total"] = total
             info["count_read"] = True
+            # "OK (skipped=3)": unittest counts skipped tests in "Ran N".
+            unittest_skip = re.search(r"skipped=(\d+)", output)
+            if unittest_skip:
+                info["skipped"] = int(unittest_skip.group(1))
             if not info.get("passed"):
-                info["passed"] = total - info["failures"] - info["errors"]
+                info["passed"] = (total - info["failures"] - info["errors"]
+                                  - info["skipped"])
             return info
 
         # node --test / TAP: "# pass 3", "# fail 0"
@@ -179,6 +189,9 @@ class TestProbe(Probe):
         jest_total = re.search(r"Tests:.*?(\d+) total", output)
         if jest_total:
             info["total"] = int(jest_total.group(1))
+            todo = re.search(r"Tests:.*?(\d+) todo", output)
+            if todo:
+                info["skipped"] += int(todo.group(1))
             info["count_read"] = True
             return info
 
@@ -191,7 +204,9 @@ class TestProbe(Probe):
             info["count_read"] = True
             return info
 
-        if "passed" in info:
+        # pytest prints only the outcomes that occurred, so a run where every
+        # test was skipped says "3 skipped" with no "passed" at all.
+        if "passed" in info or info["skipped"] or info["failures"] or info["errors"]:
             info["total"] = (info.get("passed", 0) + info.get("failures", 0)
                              + info.get("skipped", 0) + info.get("errors", 0))
             info["count_read"] = True

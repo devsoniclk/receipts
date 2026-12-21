@@ -44,12 +44,13 @@ receipts verify task.yaml
 - `file` — file exists, contains expected content
 - `tests` — test suite passes, and the runner reports that it actually ran a test
 
-A `tests` probe fails when the command exits 0 but reports no test count, or
-reports that it ran zero tests. `unittest discover` over an empty directory
-prints `Ran 0 tests` and exits 0, so the exit code alone says success while
-nothing was checked. The count is read from pytest, unittest, `node --test`,
-jest and `go test` output; set `require_test_count: false` on the probe when
-the command genuinely reports in some other shape.
+A `tests` probe fails when the command exits 0 but reports no test count,
+reports that it ran zero tests, or reports that every test it found was
+skipped. `unittest discover` over an empty directory prints `Ran 0 tests` and
+exits 0, so the exit code alone says success while nothing was checked. The
+count is read from pytest, unittest, `node --test`, jest and `go test` output;
+set `require_test_count: false` on the probe when the command genuinely reports
+in some other shape.
 
 ## The anti-gaming checks
 
