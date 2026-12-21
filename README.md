@@ -76,9 +76,12 @@ asserting.
 ### Skipped tests (`forbid_skipped_tests`)
 
 Catches: `@pytest.mark.skip`, `@pytest.mark.skipif`, `@pytest.mark.xfail`,
-`pytest.skip()`, `pytest.xfail()`, `pytest.importorskip()`, `@unittest.skip`,
-`unittest.skip()` and `unittest.SkipTest` raised at run time, plus a test that
-returns before it asserts anything.
+the same markers set through `pytestmark` or `pytest.param(..., marks=...)` or
+imported with `from pytest import mark`, `pytest.skip()`, `pytest.xfail()`,
+`pytest.importorskip()`, `@unittest.skip` (also imported by name),
+`unittest.skip()`, `self.skipTest()`, `@unittest.expectedFailure` and
+`unittest.SkipTest` raised at run time, plus a test that returns before it
+asserts anything.
 
 Does not catch: a test renamed so the runner no longer collects it, or a branch
 that makes the body vacuous.

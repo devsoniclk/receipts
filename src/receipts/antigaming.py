@@ -229,18 +229,27 @@ def check_skipped_tests(cwd: Path) -> ProbeResult:
     - pytest.skip() / pytest.xfail() calls
     - pytest.importorskip(), which skips a whole module
     - @pytest.mark.xfail(strict=False)
-    - unittest.skip decorators and SkipTest raised at runtime
+    - the same markers applied through pytestmark or pytest.param(marks=...)
+    - unittest.skip decorators, self.skipTest() and SkipTest raised at runtime
+    - unittest.expectedFailure
     """
+    # The pytest markers are matched without the "@": `pytestmark =
+    # pytest.mark.skip` skips a whole module and `pytest.param(...,
+    # marks=pytest.mark.skip)` skips a case, and neither is a decorator.
     skip_patterns = [
-        (r"@pytest\.mark\.skip", "pytest.mark.skip decorator"),
-        (r"@pytest\.mark\.skipif", "pytest.mark.skipif decorator"),
+        (r"\bpytest\.mark\.skip\b", "pytest.mark.skip marker"),
+        (r"\bpytest\.mark\.skipif\b", "pytest.mark.skipif marker"),
         (r"pytest\.skip\(", "pytest.skip() call"),
         (r"pytest\.xfail\(", "pytest.xfail() call"),
         (r"pytest\.importorskip\(", "pytest.importorskip() call"),
-        (r"@pytest\.mark\.xfail", "pytest.mark.xfail decorator"),
+        (r"\bpytest\.mark\.xfail\b", "pytest.mark.xfail marker"),
+        (r"(?<![\w.])mark\.(?:skip|skipif|xfail)\b", "marker from `from pytest import mark`"),
         (r"@unittest\.skip", "unittest.skip decorator"),
+        (r"@skip(?:If|Unless)?\(", "skip decorator from `from unittest import skip`"),
         (r"unittest\.skip\(", "unittest.skip() call"),
         (r"unittest\.SkipTest", "unittest.SkipTest raised"),
+        (r"\.skipTest\(", "TestCase.skipTest() call"),
+        (r"\bexpectedFailure\b", "unittest.expectedFailure decorator"),
     ]
 
     test_files = _find_test_files(cwd)

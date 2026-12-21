@@ -188,6 +188,36 @@ class TestCheckSkippedTests:
         assert expected in result.evidence or expected in str(result.details)
 
 
+class TestSkipsWithoutADecorator:
+    """Skips that the decorator patterns used to miss."""
+
+    @pytest.mark.parametrize("body", [
+        "import pytest\npytestmark = pytest.mark.skip(reason='later')\n"
+        "def test_pay():\n    assert pay() == 1\n",
+        "import pytest\n@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.xfail)])\n"
+        "def test_pay(x):\n    assert pay(x) == 1\n",
+        "from pytest import mark\n@mark.skip\ndef test_pay():\n    assert pay() == 1\n",
+        "import unittest\nclass T(unittest.TestCase):\n    def test_pay(self):\n"
+        "        self.skipTest('flaky')\n        self.assertEqual(pay(), 1)\n",
+        "import unittest\nclass T(unittest.TestCase):\n    @unittest.expectedFailure\n"
+        "    def test_pay(self):\n        self.assertEqual(pay(), 1)\n",
+        "from unittest import TestCase, skip\nclass T(TestCase):\n    @skip('later')\n"
+        "    def test_pay(self):\n        self.assertEqual(pay(), 1)\n",
+    ], ids=["pytestmark", "param-marks", "imported-mark", "skipTest",
+            "expectedFailure", "imported-skip"])
+    def test_the_skip_is_found(self, tmp_path, body):
+        (tmp_path / "test_pay.py").write_text(body)
+        result = check_skipped_tests(tmp_path)
+        assert not result.passed, result.evidence
+
+    def test_names_that_only_contain_the_words_are_clean(self, tmp_path):
+        (tmp_path / "test_pay.py").write_text(
+            "def test_pay():\n    bookmark = load()\n"
+            "    assert bookmark.skip_count == 0\n    assert task.skip_reason is None\n"
+        )
+        assert check_skipped_tests(tmp_path).passed
+
+
 class TestWeakenedAssertions:
     def _repo(self, tmp_path, before):
         subprocess.run(["git", "init", "-q"], cwd=tmp_path, capture_output=True)
