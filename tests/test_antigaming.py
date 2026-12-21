@@ -310,3 +310,43 @@ def test_skip_scan_ignores_virtualenvs(tmp_path):
     (tmp_path / "test_mine.py").write_text("def test_ok(): assert 1 + 1 == 2\n")
 
     assert check_skipped_tests(tmp_path).passed is True
+
+
+class TestNonAsciiContent:
+    """git output that is not plain ASCII must still be read."""
+
+    def _repo(self, tmp_path):
+        subprocess.run(["git", "init", "-q"], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp_path)
+        subprocess.run(["git", "config", "user.name", "t"], cwd=tmp_path)
+
+    def _commit(self, tmp_path):
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp_path, capture_output=True)
+        return subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=tmp_path,
+                              capture_output=True, text=True).stdout.strip()
+
+    @pytest.mark.parametrize("name", ["test_überweisung.py", "tests/test_überweisung.py"])
+    def test_an_edited_test_file_with_a_non_ascii_name_is_found(self, tmp_path, name):
+        # git quoted the path, "test_\303\274berweisung.py", and the quotes
+        # stopped it matching test_*.py or tests/.
+        self._repo(tmp_path)
+        test = tmp_path / name
+        test.parent.mkdir(exist_ok=True)
+        test.write_text("def test_pay(): assert pay() == 1\n", encoding="utf-8")
+        base = self._commit(tmp_path)
+        test.write_text("def test_pay(): pass\n", encoding="utf-8")
+        result = check_test_file_edits(tmp_path, base=base)
+        assert not result.passed
+        assert name in result.details["modified_tests"]
+
+    def test_a_weakened_assertion_in_a_latin_1_test_file_is_found(self, tmp_path):
+        # One non-UTF-8 byte made `git show` of the base version raise inside
+        # _run_git, and the file was skipped as if it were new.
+        self._repo(tmp_path)
+        test = tmp_path / "test_pay.py"
+        test.write_bytes(b"# caf\xe9\ndef test_pay():\n    assert status == 200\n")
+        base = self._commit(tmp_path)
+        test.write_bytes(b"# caf\xe9\ndef test_pay():\n    assert status < 500\n")
+        result = check_weakened_assertions(tmp_path, base=base)
+        assert not result.passed

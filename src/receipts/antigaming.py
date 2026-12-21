@@ -49,12 +49,22 @@ def run_anti_gaming(config: dict[str, Any], cwd: Path) -> list[ProbeResult]:
 
 
 def _run_git(args: list[str], cwd: Path) -> tuple[int, str, str]:
-    """Run a git command and return (returncode, stdout, stderr)."""
+    """Run a git command and return (returncode, stdout, stderr).
+
+    core.quotePath is turned off so git prints a non-ASCII path as it is.
+    With the default, tests/test_überweisung.py comes back as
+    "tests/test_\\303\\274berweisung.py", quotes included, and no longer
+    matches any test pattern. Output is decoded leniently: a test file with
+    one Latin-1 byte in a comment used to raise UnicodeDecodeError here, and
+    `git show` of it then looked like a file that did not exist at base.
+    """
     try:
         result = subprocess.run(
-            ["git"] + args,
+            ["git", "-c", "core.quotePath=false"] + args,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
             cwd=str(cwd),
         )
