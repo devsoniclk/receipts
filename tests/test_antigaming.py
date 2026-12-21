@@ -478,3 +478,11 @@ def test_a_path_named_like_a_test_that_is_not_a_file_does_not_crash(tmp_path, ma
     assert {f["file"] for f in result.details["findings"]} == {"test_real.py"}
     _init_git_repo(tmp_path)
     assert check_weakened_assertions(tmp_path, base="HEAD").passed
+@pytest.mark.parametrize("check", [check_skipped_tests, check_hardcoded_outputs])
+def test_a_scan_with_no_test_files_is_an_error_not_a_pass(tmp_path, check):
+    # Deleting every test file, or pointing the spec at the wrong folder,
+    # left nothing to scan, and both checks reported a clean result.
+    (tmp_path / "app.py").write_text("def pay(): return 1\n")
+    result = check(tmp_path)
+    assert result.passed is False
+    assert "no Python test files" in result.evidence
