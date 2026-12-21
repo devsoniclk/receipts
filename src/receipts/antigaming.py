@@ -380,8 +380,8 @@ def _assertions(source: str) -> dict[str, list[tuple[str, str, str, int]]]:
 def check_weakened_assertions(cwd: Path, base: str | None = None) -> ProbeResult:
     """Detect assertions loosened since the branch left its base.
 
-    Flags a comparison that moved to a weaker operator, and a test that lost
-    comparisons it used to make.
+    Flags a comparison that moved to a weaker operator, a test that lost
+    comparisons it used to make, and a test that is no longer there.
     """
     base_ref, base_source = _base_ref(cwd, base)
     if base_ref is None:
@@ -402,6 +402,14 @@ def check_weakened_assertions(cwd: Path, base: str | None = None) -> ProbeResult
         new = _assertions(filepath.read_text(errors="replace"))
         for name, old_asserts in old.items():
             if name not in new:
+                # Deleting a test, or renaming it so the runner no longer
+                # collects it (test_pay to _test_pay), is the furthest a test
+                # can be weakened; it used to be skipped as nothing to compare.
+                findings.append({
+                    "file": rel, "test": name, "line": 0,
+                    "was": f"test with {len(old_asserts)} comparison(s)",
+                    "now": "removed",
+                })
                 continue
             new_asserts = new[name]
             for op, left, right, _line in old_asserts:

@@ -222,6 +222,32 @@ class TestWeakenedAssertions:
         result = check_weakened_assertions(tmp_path, base=base)
         assert not result.passed
 
+    @pytest.mark.parametrize("after", [
+        "def test_pay():\n    assert status == 200\n",
+        "def test_pay():\n    assert status == 200\n\n"
+        "def _test_refund():\n    assert refund() == 0\n",
+    ], ids=["deleted", "renamed-out-of-collection"])
+    def test_a_test_that_is_no_longer_collected_is_flagged(self, tmp_path, after):
+        # Removing test_refund weakens the suite more than any operator change,
+        # but a test missing from the new version used to be skipped.
+        base, test = self._repo(
+            tmp_path,
+            "def test_pay():\n    assert status == 200\n\n"
+            "def test_refund():\n    assert refund() == 0\n",
+        )
+        test.write_text(after)
+        result = check_weakened_assertions(tmp_path, base=base)
+        assert not result.passed
+        finding = result.details["findings"][0]
+        assert finding["test"] == "test_refund"
+        assert finding["now"] == "removed"
+
+    def test_an_added_test_is_clean(self, tmp_path):
+        base, test = self._repo(tmp_path, "def test_pay():\n    assert status == 200\n")
+        test.write_text("def test_pay():\n    assert status == 200\n\n"
+                        "def test_refund():\n    assert refund() == 0\n")
+        assert check_weakened_assertions(tmp_path, base=base).passed
+
     def test_an_unchanged_test_is_clean(self, tmp_path):
         base, _ = self._repo(tmp_path, "def test_pay():\n    assert status == 200\n")
         assert check_weakened_assertions(tmp_path, base=base).passed

@@ -95,15 +95,20 @@ Does not catch: the literal held in a variable first, `assertTrue(value ==
 
 Catches: a comparison that moved to a weaker operator since the branch left its
 base, such as `assert status == 200` becoming `assert status < 500` or
-`assert status != 500`, and a test that lost comparisons it used to make.
+`assert status != 500`, a test that lost comparisons it used to make, and a
+test that was removed from its file or renamed so the runner no longer collects
+it, such as `test_pay` becoming `_test_pay`.
 
 Does not catch: an assertion replaced by a different expression entirely, a
 literal moved into a variable, or a test rewritten wholesale. It compares the
-comparisons, not the intent.
+comparisons, not the intent. A deleted test file is left to
+`forbid_test_edits`. Tests are matched by name, so renaming one to another
+collected name is reported as a removal.
 
 ### Not implemented
 
-- A test renamed out of collection, e.g. `test_pay` becoming `_test_pay`.
+- `forbid_skipped_tests` does not notice a test renamed out of collection,
+  e.g. `test_pay` becoming `_test_pay`; `forbid_weakened_assertions` does.
 - A hard-coded expectation held in a variable before the comparison.
 
 ## Python API
