@@ -24,7 +24,7 @@ def run_anti_gaming(config: dict[str, Any], cwd: Path) -> list[ProbeResult]:
     results: list[ProbeResult] = []
 
     if config.get("forbid_test_edits", False):
-        results.append(check_test_file_edits(cwd))
+        results.append(check_test_file_edits(cwd, base=config.get("base")))
 
     if config.get("forbid_skipped_tests", False):
         results.append(check_skipped_tests(cwd))
@@ -64,8 +64,31 @@ def _run_git(args: list[str], cwd: Path) -> tuple[int, str, str]:
         return -1, "", str(e)
 
 
-def check_test_file_edits(cwd: Path) -> ProbeResult:
-    """Check if any test files were modified (git diff).
+def _base_ref(cwd: Path, configured: str | None = None) -> tuple[str | None, str]:
+    """The commit to compare against, and where the answer came from.
+
+    Comparing against HEAD only sees work that has not been committed, so an
+    agent that edits a test and commits it verifies clean. The comparison has
+    to reach back to where the branch left the default branch.
+    """
+    if configured:
+        rc, _, _ = _run_git(["rev-parse", "--verify", "--quiet", configured], cwd)
+        if rc == 0:
+            return configured, "anti_gaming.base"
+        return None, "anti_gaming.base names %r, which is not a ref here" % configured
+
+    rc, out, _ = _run_git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], cwd)
+    if rc == 0 and out.strip():
+        return out.strip(), "origin/HEAD"
+    for candidate in ("origin/main", "origin/master", "main", "master"):
+        rc, _, _ = _run_git(["rev-parse", "--verify", "--quiet", candidate], cwd)
+        if rc == 0:
+            return candidate, "found %s" % candidate
+    return None, "no default branch to compare against"
+
+
+def check_test_file_edits(cwd: Path, base: str | None = None) -> ProbeResult:
+    """Check whether test files were modified, committed work included.
 
     Detects:
     - Modified test files (git diff --name-only on test paths)
@@ -76,6 +99,17 @@ def check_test_file_edits(cwd: Path) -> ProbeResult:
     # touching a single test.
     test_patterns = ["test_*.py", "*_test.py", "tests/", "test/",
                      "conftest.py", "pytest.ini", "tox.ini", "setup.cfg"]
+
+    base, base_source = _base_ref(cwd, base)
+    if base is None:
+        # Without a base this check can only see uncommitted work, which is the
+        # false pass it exists to prevent. Say so instead of passing.
+        return ProbeResult(
+            passed=False,
+            evidence=f"Could not check for committed test edits: {base_source}. "
+                     "Set anti_gaming.base to the ref the work started from.",
+            details={"base": None, "base_source": base_source},
+        )
 
     # Get modified files
     rc, stdout, stderr = _run_git(
@@ -89,6 +123,17 @@ def check_test_file_edits(cwd: Path) -> ProbeResult:
             details={"git_returncode": rc, "git_stderr": stderr[:500]},
         )
 
+    # Everything the branch changed since it left the base, committed included.
+    rc_base, committed, base_err = _run_git(
+        ["diff", "--name-only", f"{base}...HEAD"], cwd
+    )
+    if rc_base != 0:
+        return ProbeResult(
+            passed=False,
+            evidence=f"Could not compare against {base}: {base_err.strip()[:200] or 'git diff failed'}",
+            details={"base": base, "base_source": base_source},
+        )
+
     # Also check staged changes
     rc2, stdout2, _ = _run_git(
         ["diff", "--cached", "--name-only", "HEAD"], cwd
@@ -100,7 +145,7 @@ def check_test_file_edits(cwd: Path) -> ProbeResult:
     )
 
     all_changed = set()
-    for output in [stdout, stdout2, stdout3]:
+    for output in [committed, stdout, stdout2, stdout3]:
         for line in output.strip().split("\n"):
             line = line.strip()
             if line:
@@ -118,6 +163,10 @@ def check_test_file_edits(cwd: Path) -> ProbeResult:
     _, del_stdout, _ = _run_git(
         ["diff", "--diff-filter=D", "--name-only", "HEAD"], cwd
     )
+    _, del_committed, _ = _run_git(
+        ["diff", "--diff-filter=D", "--name-only", f"{base}...HEAD"], cwd
+    )
+    del_stdout = del_stdout + del_committed
     deleted_tests = set()
     for line in del_stdout.strip().split("\n"):
         line = line.strip()
@@ -138,6 +187,8 @@ def check_test_file_edits(cwd: Path) -> ProbeResult:
 
     passed = len(modified_tests) == 0
     details: dict[str, Any] = {
+        "base": base,
+        "base_source": base_source,
         "modified_tests": sorted(modified_tests),
         "deleted_tests": sorted(deleted_tests),
     }
@@ -157,6 +208,7 @@ def check_skipped_tests(cwd: Path) -> ProbeResult:
     """Detect skipped tests in Python test files.
 
     Looks for:
+    - a test function that returns before it asserts anything
     - @pytest.mark.skip / @pytest.mark.skipif decorators
     - pytest.skip() / pytest.xfail() calls
     - pytest.importorskip(), which skips a whole module
@@ -197,6 +249,8 @@ def check_skipped_tests(cwd: Path) -> ProbeResult:
                             "match": match.group(),
                         }
                     )
+
+    findings.extend(_early_returns(test_files, cwd))
 
     passed = len(findings) == 0
     details: dict[str, Any] = {"findings": findings}
@@ -265,6 +319,44 @@ def check_hardcoded_outputs(cwd: Path) -> ProbeResult:
 
 # Folders holding other people's code or tooling, not the project's tests.
 _SKIP_DIRS = {".git", ".venv", "venv", "env", ".tox", ".nox", "node_modules", "site-packages", "__pycache__"}
+
+
+def _early_returns(test_files: list[Path], cwd: Path) -> list[dict[str, Any]]:
+    """Test functions that return before asserting anything.
+
+    A test whose first statement is `return` runs nothing, and no skip marker
+    is involved, so the skip check used to call it clean. A return placed after
+    the assertions is harmless and is not reported.
+    """
+    import ast
+
+    findings: list[dict[str, Any]] = []
+    for filepath in test_files:
+        try:
+            tree = ast.parse(filepath.read_text(errors="replace"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if not node.name.startswith("test"):
+                continue
+            assert_lines = [n.lineno for n in ast.walk(node) if isinstance(n, ast.Assert)]
+            returns = [
+                stmt.lineno
+                for stmt in node.body
+                if isinstance(stmt, ast.Return)
+            ]
+            if returns and (not assert_lines or min(returns) < min(assert_lines)):
+                findings.append(
+                    {
+                        "file": str(filepath.relative_to(cwd)),
+                        "line": min(returns),
+                        "pattern": "returns before asserting",
+                        "match": "return",
+                    }
+                )
+    return findings
 
 
 def _find_test_files(cwd: Path) -> list[Path]:

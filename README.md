@@ -51,23 +51,28 @@ verification. Each check is opt-in, per spec:
 
 ### Test file tampering (`forbid_test_edits`)
 
-Catches: uncommitted changes to test files, and to the files that decide whether
-tests run at all — `conftest.py`, `pytest.ini`, `tox.ini`, `setup.cfg`, and
-`pyproject.toml` when it carries pytest configuration. Deleted test files are
-named separately in the result.
+Catches: changes to test files, and to the files that decide whether tests run
+at all, on the branch and in the working tree: `conftest.py`, `pytest.ini`,
+`tox.ini`, `setup.cfg`, and `pyproject.toml` when it carries pytest
+configuration. Deleted test files are named separately in the result.
 
-Does not catch: test edits that were committed before verification, because the
-diff is against `HEAD`; or a test that still runs but no longer asserts anything
-worth asserting.
+The comparison reaches back to the commit the branch left the default branch, so
+editing a test and committing it does not verify clean. `base` sets that ref
+explicitly; without one, receipts looks for `origin/HEAD` and then the usual
+default branch names, and refuses to report a pass if it cannot find any.
+
+Does not catch: a test that still runs but no longer asserts anything worth
+asserting.
 
 ### Skipped tests (`forbid_skipped_tests`)
 
 Catches: `@pytest.mark.skip`, `@pytest.mark.skipif`, `@pytest.mark.xfail`,
 `pytest.skip()`, `pytest.xfail()`, `pytest.importorskip()`, `@unittest.skip`,
-`unittest.skip()` and `unittest.SkipTest` raised at run time.
+`unittest.skip()` and `unittest.SkipTest` raised at run time, plus a test that
+returns before it asserts anything.
 
-Does not catch: a test that returns early, one renamed so the runner no longer
-collects it, or a branch that makes the body vacuous.
+Does not catch: a test renamed so the runner no longer collects it, or a branch
+that makes the body vacuous.
 
 ### Hard-coded outputs (`forbid_hardcoded_outputs`)
 
@@ -79,8 +84,10 @@ Does not catch: the literal held in a variable first, `assertTrue(value ==
 
 ### Not implemented
 
-Weakened assertions — `assert status == 200` becoming `assert status < 500` —
-are not detected. An earlier version of this README claimed they were.
+- Weakened assertions: `assert status == 200` becoming `assert status < 500`. An
+  earlier version of this README claimed this was checked; it is not.
+- A test renamed out of collection, e.g. `test_pay` becoming `_test_pay`.
+- A hard-coded expectation held in a variable before the comparison.
 
 ## Python API
 
@@ -120,6 +127,8 @@ anti_gaming:
   forbid_test_edits: true
   forbid_skipped_tests: true
   forbid_hardcoded_outputs: true
+  base: origin/main        # optional: the ref the work started from
+  base: origin/main        # optional: the ref the work started from
 ```
 
 ## License

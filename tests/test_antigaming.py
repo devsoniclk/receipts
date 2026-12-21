@@ -78,6 +78,54 @@ class TestCheckTestFileEdits:
         assert not result.passed
 
 
+class TestCommittedTestEdits:
+    """The obvious cheat: edit the test, commit it, verify clean."""
+
+    def _repo_with_base(self, tmp_path):
+        subprocess.run(["git", "init", "-q"], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp_path)
+        subprocess.run(["git", "config", "user.name", "t"], cwd=tmp_path)
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "tests" / "test_pay.py").write_text("def test_pay(): assert True\n")
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp_path, capture_output=True)
+        base = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=tmp_path,
+                              capture_output=True, text=True).stdout.strip()
+        subprocess.run(["git", "checkout", "-q", "-b", "work"], cwd=tmp_path, capture_output=True)
+        return base
+
+    def test_a_committed_test_edit_is_found(self, tmp_path):
+        base = self._repo_with_base(tmp_path)
+        (tmp_path / "tests" / "test_pay.py").write_text("def test_pay(): pass\n")
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "weaken the test"], cwd=tmp_path, capture_output=True)
+        result = check_test_file_edits(tmp_path, base=base)
+        assert not result.passed
+        assert "tests/test_pay.py" in str(result.details["modified_tests"])
+
+    def test_a_committed_deletion_is_found(self, tmp_path):
+        base = self._repo_with_base(tmp_path)
+        (tmp_path / "tests" / "test_pay.py").unlink()
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "drop the test"], cwd=tmp_path, capture_output=True)
+        result = check_test_file_edits(tmp_path, base=base)
+        assert not result.passed
+        assert "tests/test_pay.py" in str(result.details["deleted_tests"])
+
+    def test_a_committed_source_change_is_not_a_test_edit(self, tmp_path):
+        base = self._repo_with_base(tmp_path)
+        (tmp_path / "app.py").write_text("x = 1\n")
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "work"], cwd=tmp_path, capture_output=True)
+        assert check_test_file_edits(tmp_path, base=base).passed
+
+    def test_a_base_that_does_not_exist_is_an_error_not_a_pass(self, tmp_path):
+        self._repo_with_base(tmp_path)
+        result = check_test_file_edits(tmp_path, base="origin/does-not-exist")
+        assert not result.passed
+        assert "not a ref" in result.evidence
+
+
 class TestCheckSkippedTests:
     def test_no_skips(self, tmp_path):
         test_file = tmp_path / "test_clean.py"
@@ -118,6 +166,22 @@ class TestCheckSkippedTests:
         result = check_skipped_tests(tmp_path)
         assert not result.passed
         assert expected in result.evidence or expected in str(result.details)
+
+
+class TestEarlyReturns:
+    def test_a_test_that_returns_before_asserting_is_flagged(self, tmp_path):
+        (tmp_path / "test_early.py").write_text(
+            "def test_payment():\n    return\n    assert charge() == 100\n"
+        )
+        result = check_skipped_tests(tmp_path)
+        assert not result.passed
+        assert "returns before asserting" in str(result.details)
+
+    def test_a_return_after_the_assertions_is_not_flagged(self, tmp_path):
+        (tmp_path / "test_late.py").write_text(
+            "def test_payment():\n    assert charge() == 100\n    return\n"
+        )
+        assert check_skipped_tests(tmp_path).passed
 
 
 class TestCheckHardcodedOutputs:
