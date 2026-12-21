@@ -120,3 +120,55 @@ def test_file_content_check_on_directory_fails(tmp_path):
     result = FileProbe({"path": "out", "contains": "done"}).run(tmp_path)
     assert result.passed is False
     assert "not a file" in result.evidence
+
+
+class TestTestProbeRunsSomething:
+    """A suite that ran nothing must not be reported as a passing suite."""
+
+    def test_zero_tests_fails(self, tmp_path):
+        (tmp_path / "tests").mkdir()
+        probe = TestProbe({"cmd": "python3 -m unittest discover -s tests"})
+        result = probe.run(tmp_path)
+        assert not result.passed
+        assert "ran no tests" in result.evidence
+        assert result.details["total"] == 0
+
+    def test_command_with_no_test_output_fails(self, tmp_path):
+        probe = TestProbe({"cmd": "true"})
+        result = probe.run(tmp_path)
+        assert not result.passed
+        assert "could not read a test count" in result.evidence
+
+    def test_count_requirement_can_be_waived(self, tmp_path):
+        probe = TestProbe({"cmd": "true", "require_test_count": False})
+        result = probe.run(tmp_path)
+        assert result.passed
+
+    def test_unittest_total(self):
+        info = TestProbe({"cmd": "x"})._parse_output("Ran 7 tests in 0.2s\n\nOK")
+        assert info["total"] == 7
+        assert info["passed"] == 7
+        assert info["count_read"] is True
+
+    def test_tap_output(self):
+        info = TestProbe({"cmd": "x"})._parse_output("# tests 4\n# pass 4\n# fail 0\n")
+        assert info["total"] == 4
+        assert info["passed"] == 4
+
+    def test_pytest_total_sums_outcomes(self):
+        info = TestProbe({"cmd": "x"})._parse_output("10 passed, 2 failed, 1 skipped in 3.5s")
+        assert info["total"] == 13
+        assert info["count_read"] is True
+
+    def test_real_passing_suite_still_passes(self, tmp_path):
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "tests" / "test_ok.py").write_text(
+            "import unittest\n\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_one(self):\n"
+            "        self.assertEqual(1, 1)\n"
+        )
+        probe = TestProbe({"cmd": "python3 -m unittest discover -s tests"})
+        result = probe.run(tmp_path)
+        assert result.passed
+        assert result.details["total"] == 1

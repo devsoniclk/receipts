@@ -92,7 +92,26 @@ class TestProbe(Probe):
         if test_info.get("skipped", 0) > 0:
             details["skipped_warning"] = True
 
+        # A suite that ran nothing is not a passing suite. `unittest discover`
+        # over an empty directory prints "Ran 0 tests" and exits 0, so the exit
+        # code says success while nothing was checked - the same shape of false
+        # pass as a test file that fails to import under the repo's runner.
+        require_count = self.config.get("require_test_count", True)
+        if must_pass and require_count:
+            total = test_info.get("total", 0)
+            if not test_info.get("count_read"):
+                passed = False
+                reasons.append(
+                    "could not read a test count from the output, so nothing shows tests ran"
+                )
+            elif total == 0:
+                passed = False
+                reasons.append("the command ran no tests")
+
+        ran = test_info.get("total")
         evidence = f"Tests ({cmd}): {test_info.get('passed', '?')} passed"
+        if ran is not None:
+            evidence += f", {ran} ran"
         if test_info.get("failures"):
             evidence += f", {test_info['failures']} failed"
         if test_info.get("skipped"):
@@ -103,7 +122,12 @@ class TestProbe(Probe):
         return ProbeResult(passed=passed, evidence=evidence, details=details)
 
     def _parse_output(self, output: str) -> dict[str, Any]:
-        """Parse pytest/unittest output for test counts."""
+        """Parse pytest/unittest/npm/go output for test counts.
+
+        Sets `total` to the number of tests the runner says it ran, and
+        `count_read` to whether any count was found at all: a runner that prints
+        nothing recognisable has not shown that a test ran.
+        """
         info: dict[str, Any] = {}
 
         # pytest summary line: "X passed, Y failed, Z skipped"
@@ -132,10 +156,47 @@ class TestProbe(Probe):
             info["errors"] = 0
 
         # unittest style: "Ran X tests ... OK" or "FAILED (failures=Y)"
-        if not info.get("passed"):
-            ran_match = re.search(r"Ran (\d+) test", output)
-            if ran_match:
-                total = int(ran_match.group(1))
+        ran_match = re.search(r"Ran (\d+) test", output)
+        if ran_match:
+            total = int(ran_match.group(1))
+            info["total"] = total
+            info["count_read"] = True
+            if not info.get("passed"):
                 info["passed"] = total - info["failures"] - info["errors"]
+            return info
+
+        # node --test / TAP: "# pass 3", "# fail 0"
+        tap_pass = re.search(r"# pass (\d+)", output)
+        if tap_pass:
+            info["passed"] = int(tap_pass.group(1))
+            tap_fail = re.search(r"# fail (\d+)", output)
+            info["failures"] = int(tap_fail.group(1)) if tap_fail else 0
+            info["total"] = info["passed"] + info["failures"]
+            info["count_read"] = True
+            return info
+
+        # jest: "Tests: 1 failed, 9 passed, 10 total"
+        jest_total = re.search(r"Tests:.*?(\d+) total", output)
+        if jest_total:
+            info["total"] = int(jest_total.group(1))
+            info["count_read"] = True
+            return info
+
+        # go test: one "ok <pkg>" or "--- FAIL" line per package, and a
+        # package with no tests prints "no test files".
+        go_ok = len(re.findall(r"^ok\s+\S+", output, re.MULTILINE))
+        if go_ok:
+            info["total"] = go_ok
+            info["passed"] = go_ok - info["failures"]
+            info["count_read"] = True
+            return info
+
+        if "passed" in info:
+            info["total"] = (info.get("passed", 0) + info.get("failures", 0)
+                             + info.get("skipped", 0) + info.get("errors", 0))
+            info["count_read"] = True
+        else:
+            info["total"] = 0
+            info["count_read"] = False
 
         return info
