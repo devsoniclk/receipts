@@ -14,6 +14,17 @@ ANTI_GAMING_KEYS = frozenset({
     "base",
 })
 
+# The settings each probe type reads. Unknown probe types are left to the
+# probe runner, which reports them as a failed probe.
+PROBE_KEYS = {
+    "shell": frozenset({"cmd", "exit_code", "timeout", "working_dir"}),
+    "http": frozenset({"url", "method", "expect_status", "expect_json",
+                       "json_path", "json_path_value", "timeout"}),
+    "file": frozenset({"path", "exists", "contains", "matches_regex", "is_dir"}),
+    "tests": frozenset({"cmd", "must_pass", "timeout", "working_dir",
+                        "require_test_count"}),
+}
+
 
 def parse_spec(spec_path: str) -> dict[str, Any]:
     """Parse a YAML task spec file.
@@ -68,6 +79,16 @@ def parse_spec(spec_path: str) -> dict[str, Any]:
         probe_config = probe_def[probe_type]
         if not isinstance(probe_config, dict):
             probe_config = {}
+        # A misspelt key is otherwise ignored and its check silently dropped:
+        # `expect_stauts: 404` would leave an HTTP probe that accepts any status.
+        known = PROBE_KEYS.get(probe_type)
+        if known is not None:
+            unknown = sorted(str(k) for k in probe_config if k not in known)
+            if unknown:
+                raise ValueError(
+                    "unknown setting(s) for %s probe: %s (known: %s)"
+                    % (probe_type, ", ".join(unknown), ", ".join(sorted(known)))
+                )
         normalized_probes.append({"type": probe_type, **probe_config})
 
     data["probes"] = normalized_probes
