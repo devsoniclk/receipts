@@ -48,6 +48,27 @@ class TestCheckTestFileEdits:
         assert not result.passed
         assert "test_example.py" in result.evidence
 
+    def test_a_change_to_the_test_configuration_counts_as_a_test_edit(self, tmp_path):
+        # An agent can disable a suite by editing conftest.py or the pytest
+        # configuration without touching a test file at all.
+        _init_git_repo(tmp_path)
+        conftest = tmp_path / "conftest.py"
+        conftest.write_text("collect_ignore_glob = ['test_*.py']\n")
+        result = check_test_file_edits(tmp_path)
+        assert not result.passed
+        assert "conftest.py" in str(result.details)
+
+    def test_a_change_to_pyproject_without_pytest_config_is_not_a_test_edit(self, tmp_path):
+        _init_git_repo(tmp_path)
+        (tmp_path / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+        assert check_test_file_edits(tmp_path).passed
+
+    def test_a_change_to_pyproject_pytest_config_counts(self, tmp_path):
+        _init_git_repo(tmp_path)
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.pytest.ini_options]\naddopts = '-k not test_payment'\n")
+        assert not check_test_file_edits(tmp_path).passed
+
     def test_edited_tests_dir(self, tmp_path):
         _init_git_repo(tmp_path)
         tests_dir = tmp_path / "tests"
@@ -112,6 +133,16 @@ class TestCheckHardcodedOutputs:
         test_file = tmp_path / "test_hard.py"
         test_file.write_text(
             'def test_api():\n    assert response == "ok"\n'
+        )
+        result = check_hardcoded_outputs(tmp_path)
+        assert not result.passed
+
+    def test_hardcoded_string_written_first_is_detected_too(self, tmp_path):
+        # The same cheat, with the literal on the left. The pattern used to be
+        # one-directional, so this passed as a clean test.
+        test_file = tmp_path / "test_hard.py"
+        test_file.write_text(
+            'def test_api():\n    assert "ok" == response\n'
         )
         result = check_hardcoded_outputs(tmp_path)
         assert not result.passed
