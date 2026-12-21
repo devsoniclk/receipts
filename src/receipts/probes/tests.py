@@ -196,9 +196,13 @@ class TestProbe(Probe):
             return info
 
         # go test: one "ok <pkg>" or "--- FAIL" line per package, and a
-        # package with no tests prints "no test files".
-        go_ok = len(re.findall(r"^ok\s+\S+", output, re.MULTILINE))
-        if go_ok:
+        # package with no tests prints "no test files". A package whose test
+        # functions all failed to match (TestPay renamed testPay, or a -run
+        # pattern that selects nothing) still prints "ok", followed by
+        # "[no tests to run]", so those lines do not count as tests run.
+        go_lines = re.findall(r"^ok\s+\S+.*$", output, re.MULTILINE)
+        if go_lines:
+            go_ok = sum(1 for line in go_lines if "[no tests to run]" not in line)
             info["total"] = go_ok
             info["passed"] = go_ok - info["failures"]
             info["count_read"] = True
