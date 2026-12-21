@@ -116,7 +116,7 @@ def check_test_file_edits(cwd: Path, base: str | None = None) -> ProbeResult:
 
     # Get modified files
     rc, stdout, stderr = _run_git(
-        ["diff", "--name-only", "HEAD"], cwd
+        ["diff", "--no-renames", "--name-only", "HEAD"], cwd
     )
     if rc != 0:
         # Without git history the check can't see edits; don't report a pass.
@@ -127,8 +127,11 @@ def check_test_file_edits(cwd: Path, base: str | None = None) -> ProbeResult:
         )
 
     # Everything the branch changed since it left the base, committed included.
+    # Every diff here uses --no-renames: with rename detection on, moving
+    # test_pay.py to pay_check.py is reported only under its new name, which
+    # is not a test file, so the test it held vanished without a trace.
     rc_base, committed, base_err = _run_git(
-        ["diff", "--name-only", f"{base}...HEAD"], cwd
+        ["diff", "--no-renames", "--name-only", f"{base}...HEAD"], cwd
     )
     if rc_base != 0:
         return ProbeResult(
@@ -139,7 +142,7 @@ def check_test_file_edits(cwd: Path, base: str | None = None) -> ProbeResult:
 
     # Also check staged changes
     rc2, stdout2, _ = _run_git(
-        ["diff", "--cached", "--name-only", "HEAD"], cwd
+        ["diff", "--no-renames", "--cached", "--name-only", "HEAD"], cwd
     )
 
     # Also check untracked files
@@ -164,10 +167,10 @@ def check_test_file_edits(cwd: Path, base: str | None = None) -> ProbeResult:
 
     # Check for deleted test files specifically
     _, del_stdout, _ = _run_git(
-        ["diff", "--diff-filter=D", "--name-only", "HEAD"], cwd
+        ["diff", "--no-renames", "--diff-filter=D", "--name-only", "HEAD"], cwd
     )
     _, del_committed, _ = _run_git(
-        ["diff", "--diff-filter=D", "--name-only", f"{base}...HEAD"], cwd
+        ["diff", "--no-renames", "--diff-filter=D", "--name-only", f"{base}...HEAD"], cwd
     )
     del_stdout = del_stdout + del_committed
     deleted_tests = set()
