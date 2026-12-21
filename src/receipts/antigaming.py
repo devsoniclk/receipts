@@ -431,8 +431,11 @@ def check_weakened_assertions(cwd: Path, base: str | None = None) -> ProbeResult
 
     findings: list[dict[str, Any]] = []
     for filepath in _find_test_files(cwd):
-        rel = str(filepath.relative_to(cwd))
-        rc, old_text, _ = _run_git(["show", f"{base_ref}:{rel}"], cwd)
+        rel = filepath.relative_to(cwd).as_posix()
+        # "./" makes git read the path relative to cwd. Without it git reads
+        # it from the repository root, so when the spec lives in a
+        # subdirectory every lookup failed and every file looked new.
+        rc, old_text, _ = _run_git(["show", f"{base_ref}:./{rel}"], cwd)
         if rc != 0:
             continue                      # a test file that did not exist at base
         old = _assertions(old_text)
