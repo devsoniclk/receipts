@@ -46,13 +46,41 @@ receipts verify task.yaml
 
 ## The anti-gaming checks
 
-This is the part that matters most. receipts catches agents that game their own verification:
+This is the part that matters most. receipts catches agents that game their own
+verification. Each check is opt-in, per spec:
 
-1. **Test file tampering** — diffs test paths against git HEAD. If the agent touched the tests, that's a flag.
-2. **Skipped tests** — scans for `@pytest.mark.skip`, `xfail`, `skip()` calls that weren't there before.
-3. **Hard-coded outputs** — looks for `assert value == "some_literal"` patterns where the expected value is a string constant rather than computed from the actual system state.
-4. **Weakened assertions** — catches things like `assert status == 200` becoming `assert status < 500`.
-5. **Deleted test files** — checks if test files were removed entirely.
+### Test file tampering (`forbid_test_edits`)
+
+Catches: uncommitted changes to test files, and to the files that decide whether
+tests run at all — `conftest.py`, `pytest.ini`, `tox.ini`, `setup.cfg`, and
+`pyproject.toml` when it carries pytest configuration. Deleted test files are
+named separately in the result.
+
+Does not catch: test edits that were committed before verification, because the
+diff is against `HEAD`; or a test that still runs but no longer asserts anything
+worth asserting.
+
+### Skipped tests (`forbid_skipped_tests`)
+
+Catches: `@pytest.mark.skip`, `@pytest.mark.skipif`, `@pytest.mark.xfail`,
+`pytest.skip()`, `pytest.xfail()`, `pytest.importorskip()`, `@unittest.skip`,
+`unittest.skip()` and `unittest.SkipTest` raised at run time.
+
+Does not catch: a test that returns early, one renamed so the runner no longer
+collects it, or a branch that makes the body vacuous.
+
+### Hard-coded outputs (`forbid_hardcoded_outputs`)
+
+Catches: `assert value == "literal"`, and the same comparison written the other
+way round, `assert "literal" == value`.
+
+Does not catch: the literal held in a variable first, `assertTrue(value ==
+"literal")`, or an expectation computed by the same code that is under test.
+
+### Not implemented
+
+Weakened assertions — `assert status == 200` becoming `assert status < 500` —
+are not detected. An earlier version of this README claimed they were.
 
 ## Python API
 
