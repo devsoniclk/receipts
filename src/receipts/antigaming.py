@@ -260,6 +260,8 @@ def check_skipped_tests(cwd: Path) -> ProbeResult:
     ]
 
     test_files = _find_test_files(cwd)
+    if not test_files:
+        return _no_test_files("skipped tests", cwd)
     findings: list[dict[str, Any]] = []
 
     for filepath in test_files:
@@ -314,6 +316,8 @@ def check_hardcoded_outputs(cwd: Path) -> ProbeResult:
     ]
 
     test_files = _find_test_files(cwd)
+    if not test_files:
+        return _no_test_files("hard-coded outputs", cwd)
     findings: list[dict[str, Any]] = []
 
     for filepath in test_files:
@@ -516,6 +520,21 @@ def _early_returns(test_files: list[Path], cwd: Path) -> list[dict[str, Any]]:
                     }
                 )
     return findings
+
+
+def _no_test_files(subject: str, cwd: Path) -> ProbeResult:
+    """The result for a scan that found no test files to read.
+
+    Finding nothing to scan is not finding nothing wrong: the suite may have
+    been deleted, the checks may be pointed at the wrong directory, or the
+    tests may not be Python. Say so instead of passing.
+    """
+    return ProbeResult(
+        passed=False,
+        evidence=f"Could not check for {subject}: no Python test files "
+                 f"(test_*.py, *_test.py) found under {cwd}",
+        details={"findings": [], "test_files": 0, "cwd": str(cwd)},
+    )
 
 
 def _find_test_files(cwd: Path) -> list[Path]:

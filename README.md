@@ -55,7 +55,9 @@ in some other shape.
 ## The anti-gaming checks
 
 This is the part that matters most. receipts catches agents that game their own
-verification. Each check is opt-in, per spec:
+verification. Each check is opt-in, per spec. The skipped test and hard-coded
+output checks read the Python test files (`test_*.py`, `*_test.py`) under the
+working directory, and fail rather than pass when there are none to read.
 
 ### Test file tampering (`forbid_test_edits`)
 
