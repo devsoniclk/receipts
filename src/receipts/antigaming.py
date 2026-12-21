@@ -363,6 +363,31 @@ _STRONGER_THAN = {
 }
 
 
+def _test_functions(tree: Any) -> list[tuple[str, Any]]:
+    """(qualified name, node) for each test function, methods as Class.test_x.
+
+    Keying by the bare name let TestA.test_create and TestB.test_create
+    overwrite each other, so weakening one of them was never compared.
+    """
+    import ast
+
+    found: list[tuple[str, Any]] = []
+
+    def visit(node: Any, prefix: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef):
+                visit(child, f"{prefix}{child.name}.")
+            elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if child.name.startswith("test"):
+                    found.append((prefix + child.name, child))
+                visit(child, f"{prefix}{child.name}.")
+            else:
+                visit(child, prefix)
+
+    visit(tree, "")
+    return found
+
+
 def _assertions(source: str) -> dict[str, list[tuple[str, str, str, int]]]:
     """Per test function: (operator, left, right, line) for each comparison assert."""
     import ast
@@ -372,11 +397,7 @@ def _assertions(source: str) -> dict[str, list[tuple[str, str, str, int]]]:
         tree = ast.parse(source)
     except SyntaxError:
         return out
-    for node in ast.walk(tree):
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        if not node.name.startswith("test"):
-            continue
+    for qualname, node in _test_functions(tree):
         found = []
         for stmt in ast.walk(node):
             if not isinstance(stmt, ast.Assert):
@@ -389,7 +410,7 @@ def _assertions(source: str) -> dict[str, list[tuple[str, str, str, int]]]:
                     ast.unparse(test.comparators[0]),
                     stmt.lineno,
                 ))
-        out[node.name] = found
+        out[qualname] = found
     return out
 
 
