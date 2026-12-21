@@ -81,6 +81,23 @@ class TestCheckSkippedTests:
         result = check_skipped_tests(tmp_path)
         assert not result.passed
 
+    @pytest.mark.parametrize(
+        "body, expected",
+        [
+            ("import pytest\n\ndef test_x(): pytest.xfail('later')\n", "xfail"),
+            ("import pytest\n\nmod = pytest.importorskip('missing')\n", "importorskip"),
+            ("import unittest\n\ndef test_x(): raise unittest.SkipTest('no')\n", "SkipTest"),
+        ],
+    )
+    def test_runtime_skips_are_detected(self, tmp_path, body, expected):
+        # Each of these silences a test at run time without a skip decorator.
+        # An agent that marks its own failing test this way used to pass the
+        # anti-gaming check with "no skipped tests".
+        (tmp_path / "test_runtime.py").write_text(body)
+        result = check_skipped_tests(tmp_path)
+        assert not result.passed
+        assert expected in result.evidence or expected in str(result.details)
+
 
 class TestCheckHardcodedOutputs:
     def test_no_hardcoded(self, tmp_path):

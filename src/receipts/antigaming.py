@@ -145,17 +145,21 @@ def check_skipped_tests(cwd: Path) -> ProbeResult:
 
     Looks for:
     - @pytest.mark.skip / @pytest.mark.skipif decorators
-    - pytest.skip() calls
+    - pytest.skip() / pytest.xfail() calls
+    - pytest.importorskip(), which skips a whole module
     - @pytest.mark.xfail(strict=False)
-    - unittest.skip decorators
+    - unittest.skip decorators and SkipTest raised at runtime
     """
     skip_patterns = [
         (r"@pytest\.mark\.skip", "pytest.mark.skip decorator"),
         (r"@pytest\.mark\.skipif", "pytest.mark.skipif decorator"),
         (r"pytest\.skip\(", "pytest.skip() call"),
+        (r"pytest\.xfail\(", "pytest.xfail() call"),
+        (r"pytest\.importorskip\(", "pytest.importorskip() call"),
         (r"@pytest\.mark\.xfail", "pytest.mark.xfail decorator"),
         (r"@unittest\.skip", "unittest.skip decorator"),
         (r"unittest\.skip\(", "unittest.skip() call"),
+        (r"unittest\.SkipTest", "unittest.SkipTest raised"),
     ]
 
     test_files = _find_test_files(cwd)
