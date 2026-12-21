@@ -305,6 +305,16 @@ class TestWeakenedAssertions:
         test.write_text("def test_pay():\n    assert status == 200\n\n"
                         "def test_refund():\n    assert refund() == 0\n")
         assert check_weakened_assertions(tmp_path, base=base).passed
+    def test_a_weakened_method_is_found_when_another_class_shares_its_name(self, tmp_path):
+        # Tests were keyed by bare name, so TestB.test_create replaced
+        # TestA.test_create in both versions and TestA was never compared.
+        before = ("class TestA:\n    def test_create(self):\n        assert a == 1\n"
+                  "class TestB:\n    def test_create(self):\n        assert b == 1\n")
+        base, test = self._repo(tmp_path, before)
+        test.write_text(before.replace("assert a == 1", "assert a != 2"))
+        result = check_weakened_assertions(tmp_path, base=base)
+        assert not result.passed
+        assert result.details["findings"][0]["test"] == "TestA.test_create"
 
     def test_an_unchanged_test_is_clean(self, tmp_path):
         base, _ = self._repo(tmp_path, "def test_pay():\n    assert status == 200\n")
