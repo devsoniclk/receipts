@@ -408,6 +408,34 @@ class TestTestProbeReadsOnlyTheSummary:
         assert result.details["errors"] == 0
         assert result.details["total"] == 1
 
+    def test_a_pytest_run_whose_test_prints_a_unittest_summary_passes(self, tmp_path):
+        # "Ran 0 tests" printed by a test was read ahead of pytest's own
+        # "2 passed" line, and the run failed as one that ran nothing.
+        (tmp_path / "test_wrapper.py").write_text(
+            "def test_empty_suite():\n"
+            "    print('Ran 0 tests in 0.000s')\n"
+            "    print('OK')\n\n"
+            "def test_two():\n"
+            "    assert True\n"
+        )
+        result = TestProbe(
+            {"cmd": f"{sys.executable} -m pytest -s -q -p no:cacheprovider"}
+        ).run(tmp_path)
+        assert result.passed, result.evidence
+        assert result.details["total"] == 2
+
+    def test_a_unittest_run_whose_test_prints_a_pytest_summary_passes(self, tmp_path):
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "tests" / "test_wrapper.py").write_text(
+            "import unittest\n\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_report(self):\n"
+            "        print('1 failed, 2 passed in 0.05s')\n"
+        )
+        result = TestProbe({"cmd": f"{sys.executable} -m unittest discover -s tests"}).run(tmp_path)
+        assert result.passed, result.evidence
+        assert (result.details["total"], result.details["failures"]) == (1, 0)
+
     def test_a_failing_pytest_run_is_still_counted(self, tmp_path):
         (tmp_path / "test_pay.py").write_text(
             "def test_ok():\n    assert True\n\ndef test_bad():\n    assert 1 == 2\n"

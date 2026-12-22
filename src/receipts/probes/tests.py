@@ -143,23 +143,30 @@ class TestProbe(Probe):
         # whole output read "404 error" or "2 failed logins" printed by a test
         # or by the code under test as test outcomes, and failed a run in
         # which every test passed.
-        counts = _summary_counts(output)
+        counts, summary_end = _summary_counts(output)
         if "passed" in counts:
             info["passed"] = counts["passed"]
         info["failures"] = counts.get("failed", 0)
         info["skipped"] = counts.get("skipped", 0)
         info["errors"] = counts.get("error", 0)
 
-        # unittest style: "Ran X tests ... OK" or "FAILED (failures=Y)"
-        ran_match = re.search(r"Ran (\d+) test", output)
-        if ran_match:
+        # unittest style: "Ran X tests ... OK" or "FAILED (failures=Y)".
+        # A runner prints its own summary after anything the tests print, so
+        # the last summary in the output is the runner's. "Ran 0 tests" printed
+        # by a passing test under pytest -s used to win over pytest's own
+        # "2 passed" and fail the run as one that ran nothing.
+        ran_matches = list(re.finditer(r"Ran (\d+) test", output))
+        ran_match = ran_matches[-1] if ran_matches else None
+        if ran_match and ran_match.start() > summary_end:
+            info = {"failures": 0, "skipped": 0, "errors": 0}
             total = int(ran_match.group(1))
             info["total"] = total
             info["count_read"] = True
             # "OK (skipped=3)" or "FAILED (failures=1, errors=2)" closes the
             # run; unittest counts skipped tests in "Ran N". "expected
             # failures=1" is a separate key and not a failure.
-            closing = re.search(r"^(?:OK|FAILED) \((.*)\)\s*$", output, re.MULTILINE)
+            closing = re.search(r"^(?:OK|FAILED) \((.*)\)\s*$",
+                                output[ran_match.end():], re.MULTILINE)
             if closing:
                 for part in closing.group(1).split(", "):
                     key, _, number = part.partition("=")
@@ -230,14 +237,17 @@ _PYTEST_SUMMARY = re.compile(
 _JEST_SUMMARY = re.compile(r"^\s*Tests:\s+(.*\d+ total)\s*$", re.MULTILINE)
 
 
-def _summary_counts(output: str) -> dict[str, int]:
-    """Outcome counts from the last pytest or jest summary line in the output."""
+def _summary_counts(output: str) -> tuple[dict[str, int], int]:
+    """Outcome counts from the last pytest or jest summary line in the output.
+
+    Also returns where that line ends, or -1 when there is none.
+    """
     for pattern in (_PYTEST_SUMMARY, _JEST_SUMMARY):
-        matches = pattern.findall(output)
+        matches = list(pattern.finditer(output))
         if matches:
             counts: dict[str, int] = {}
-            for number, word in re.findall(r"(\d+) (\w+)", matches[-1]):
+            for number, word in re.findall(r"(\d+) (\w+)", matches[-1].group(1)):
                 word = {"errors": "error", "warnings": "warning"}.get(word, word)
                 counts[word] = int(number)
-            return counts
-    return {}
+            return counts, matches[-1].end()
+    return {}, -1
