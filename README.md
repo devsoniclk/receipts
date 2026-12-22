@@ -56,6 +56,25 @@ count is read from pytest, unittest, `node --test`, jest and `go test` output;
 set `require_test_count: false` on the probe when the command genuinely reports
 in some other shape.
 
+What that check does not do is prove the runner ran. The count is read from the
+command's output, so a command that prints a summary line without running
+anything satisfies it:
+
+```yaml
+probes:
+  - tests:
+      cmd: 'echo "===== 1 passed in 0.01s ====="'
+      must_pass: true
+```
+
+That verifies PASS, and so does `echo "Ran 1 test in 0.001s" && echo OK`.
+Nothing here can tell those apart from a real run by reading text: the fix is
+to point `cmd` at the runner itself (`pytest tests/`, `python -m unittest`,
+`npm test`) rather than at a wrapper that prints its own summary, and to let
+the anti-gaming checks below cover what the agent did to the test files. If
+your command is a wrapper that prints a summary, its output is the only
+evidence receipts has, and it is worth exactly as much as the wrapper.
+
 ## The anti-gaming checks
 
 This is the part that matters most. receipts catches agents that game their own
