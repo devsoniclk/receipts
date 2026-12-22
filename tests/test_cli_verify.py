@@ -85,3 +85,18 @@ def test_a_workdir_that_does_not_exist_is_an_error_not_a_pass(tmp_path):
     result = CliRunner().invoke(cli, ["verify", str(spec), "--workdir", str(tmp_path / "typo")])
     assert result.exit_code == 2, result.output
     assert "Working directory not found" in result.output
+
+
+def test_the_report_prints_probe_output_that_looks_like_markup(tmp_path):
+    # Evidence quotes a probe's stderr. Printed as rich markup, "[/]" raised
+    # MarkupError and "[red]" vanished from the report.
+    spec = write_spec(tmp_path, (
+        'goal: "g"\n'
+        "probes:\n"
+        "  - shell:\n"
+        "      cmd: \"echo 'closing [/] tag [red]text' >&2; exit 3\"\n"
+    ))
+    result = CliRunner().invoke(cli, ["verify", str(spec), "--workdir", str(tmp_path)])
+    assert result.exit_code == 1, result.output
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert "closing [/] tag [red]text" in result.output
