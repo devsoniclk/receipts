@@ -335,6 +335,40 @@ class TestHttpProbeStatus:
         assert HttpProbe({"url": f"{server}/404", "expect_status": 404}).run(tmp_path).passed
 
 
+class TestHttpProbeJsonTypes:
+    """A JSON boolean is not the number 1 or 0."""
+
+    def _run(self, tmp_path, body, **config):
+        import httpx
+        from receipts.probes.http import HttpProbe
+
+        with patch("receipts.probes.http.httpx.request",
+                   return_value=httpx.Response(200, json=body)):
+            return HttpProbe({"url": "http://x/health", **config}).run(tmp_path)
+
+    @pytest.mark.parametrize("body, expected", [
+        ({"count": True}, {"count": 1}),
+        ({"enabled": 1}, {"enabled": True}),
+        ({"errors": False}, {"errors": 0}),
+        ({"data": {"ok": 1}}, {"data": {"ok": True}}),
+        ({"flags": [1, 0]}, {"flags": [True, False]}),
+    ])
+    def test_a_boolean_and_a_number_do_not_match(self, tmp_path, body, expected):
+        assert not self._run(tmp_path, body, expect_json=expected).passed
+
+    def test_json_path_value_keeps_them_apart_too(self, tmp_path):
+        result = self._run(tmp_path, {"ok": 1}, json_path="ok", json_path_value=True)
+        assert not result.passed
+
+    @pytest.mark.parametrize("body, expected", [
+        ({"count": 10}, {"count": 10.0}),
+        ({"ok": True, "items": [1, "a"]}, {"ok": True, "items": [1, "a"]}),
+        ({"data": {"ok": False}}, {"data": {"ok": False}}),
+    ])
+    def test_matching_values_still_pass(self, tmp_path, body, expected):
+        assert self._run(tmp_path, body, expect_json=expected).passed
+
+
 class TestTestProbeReadsOnlyTheSummary:
     """Text printed during a run is not a test outcome."""
 
