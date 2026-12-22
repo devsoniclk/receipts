@@ -40,7 +40,8 @@ receipts verify task.yaml
 ## What probes are available
 
 - `shell` — command exits with expected code
-- `http` — URL returns expected status and/or JSON values
+- `http` — URL returns expected status and/or JSON values; without
+  `expect_status`, a response of 400 or above fails
 - `file` — file exists, contains expected content
 - `tests` — test suite passes, and the runner reports that it actually ran a test
 

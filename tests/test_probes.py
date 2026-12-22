@@ -262,3 +262,59 @@ class TestGoTestOutput:
         result = probe.run(tmp_path)
         assert result.passed, result.evidence
         assert result.details["total"] == 1
+
+
+class TestHttpProbeStatus:
+    """An HTTP probe with no expected status must not pass on an error."""
+
+    @pytest.fixture
+    def server(self):
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                code = int(self.path.strip("/") or 200)
+                body = b'{"status": "ok"}'
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        httpd = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(
+            target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+        )
+        thread.start()
+        yield f"http://127.0.0.1:{httpd.server_address[1]}"
+        httpd.shutdown()
+        httpd.server_close()
+
+    @pytest.mark.parametrize("code", [404, 500, 503])
+    def test_an_error_status_fails_when_none_is_expected(self, server, code, tmp_path):
+        from receipts.probes.http import HttpProbe
+
+        result = HttpProbe({"url": f"{server}/{code}"}).run(tmp_path)
+        assert not result.passed
+        assert str(code) in result.evidence
+
+    def test_an_error_status_fails_even_when_the_json_matches(self, server, tmp_path):
+        from receipts.probes.http import HttpProbe
+
+        probe = HttpProbe({"url": f"{server}/500", "expect_json": {"status": "ok"}})
+        assert not probe.run(tmp_path).passed
+
+    @pytest.mark.parametrize("code", [200, 204, 302])
+    def test_a_success_or_redirect_passes_when_none_is_expected(self, server, code, tmp_path):
+        from receipts.probes.http import HttpProbe
+
+        assert HttpProbe({"url": f"{server}/{code}"}).run(tmp_path).passed
+
+    def test_an_expected_error_status_still_passes(self, server, tmp_path):
+        from receipts.probes.http import HttpProbe
+
+        assert HttpProbe({"url": f"{server}/404", "expect_status": 404}).run(tmp_path).passed
