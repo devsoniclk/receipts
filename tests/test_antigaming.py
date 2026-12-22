@@ -394,6 +394,55 @@ class TestCheckHardcodedOutputs:
         result = check_hardcoded_outputs(tmp_path)
         assert not result.passed
 
+    @pytest.mark.parametrize("assertion", [
+        'assert response == b"ok"',
+        'assert response == f"ok"',
+        "assert response == B'ok'",
+        'assert response == rb"ok"',
+        'assert (\n        response\n        == "ok"\n    )',
+        'assert response == "ok", "the endpoint should say ok"',
+        'assert response == "ok" and code == 200',
+        'assert all(r == "ok" for r in responses)',
+    ])
+    def test_literal_forms_the_old_pattern_missed_are_detected(self, tmp_path, assertion):
+        # A line-based pattern only knew '...' and "..." on one line.
+        (tmp_path / "test_hard.py").write_text(f"def test_api():\n    {assertion}\n")
+        result = check_hardcoded_outputs(tmp_path)
+        assert not result.passed, assertion
+        assert result.details["findings"][0]["value"] in ("ok", "b'ok'")
+
+    @pytest.mark.parametrize("body", [
+        '    # assert response == "ok"\n    assert response == expected\n',
+        '    """Used to read: assert response == "ok"."""\n    assert response == expected\n',
+        '    note = \'assert response == "ok"\'\n    assert response == expected\n',
+        '    assert response != "error"\n',
+        '    assert response == ""\n',
+        '    assert response == f"{prefix}ok"\n',
+        '    assert message, "assert x == \'y\'"\n',
+    ])
+    def test_text_that_only_looks_like_a_hard_coded_assert_is_clean(self, tmp_path, body):
+        # The pattern matched inside comments, docstrings and other strings,
+        # so a note explaining an old cheat failed the check.
+        (tmp_path / "test_clean.py").write_text("def test_api():\n" + body)
+        result = check_hardcoded_outputs(tmp_path)
+        assert result.passed, result.details["findings"]
+
+    def test_a_test_file_that_does_not_parse_is_not_called_clean(self, tmp_path):
+        (tmp_path / "test_ok.py").write_text("def test_ok():\n    assert 1 == 1\n")
+        (tmp_path / "test_broken.py").write_text('def test_api(:\n    assert response == "ok"\n')
+        result = check_hardcoded_outputs(tmp_path)
+        assert not result.passed
+        assert result.details["unparsed"] == ["test_broken.py"]
+        assert "do not parse" in result.evidence
+
+    def test_the_finding_names_the_line_of_the_assert(self, tmp_path):
+        (tmp_path / "test_hard.py").write_text(
+            'import x\n\n\ndef test_api():\n    response = x.get()\n    assert response == "ok"\n'
+        )
+        finding = check_hardcoded_outputs(tmp_path).details["findings"][0]
+        assert finding["line"] == 6
+        assert finding["content"] == 'assert response == "ok"'
+
 
 class TestRunAntiGaming:
     def test_no_config(self, tmp_path):
