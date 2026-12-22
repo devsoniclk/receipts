@@ -473,15 +473,19 @@ def _test_functions(tree: Any) -> list[tuple[str, Any]]:
     return found
 
 
-def _assertions(source: str) -> dict[str, list[tuple[str, str, str, int]]]:
-    """Per test function: (operator, left, right, line) for each comparison assert."""
+def _assertions(source: str) -> dict[str, list[tuple[str, str, str, int]]] | None:
+    """Per test function: (operator, left, right, line) for each comparison assert.
+
+    None when the source does not parse, so that is not read as a file with
+    no tests in it.
+    """
     import ast
 
     out: dict[str, list[tuple[str, str, str, int]]] = {}
     try:
         tree = ast.parse(source)
     except SyntaxError:
-        return out
+        return None
     for qualname, node in _test_functions(tree):
         found = []
         for stmt in ast.walk(node):
@@ -515,6 +519,7 @@ def check_weakened_assertions(cwd: Path, base: str | None = None) -> ProbeResult
         )
 
     findings: list[dict[str, Any]] = []
+    unparsed: list[str] = []
     for filepath in _find_test_files(cwd):
         rel = filepath.relative_to(cwd).as_posix()
         # "./" makes git read the path relative to cwd. Without it git reads
@@ -524,7 +529,15 @@ def check_weakened_assertions(cwd: Path, base: str | None = None) -> ProbeResult
         if rc != 0:
             continue                      # a test file that did not exist at base
         old = _assertions(old_text)
+        if old is None:
+            continue                      # nothing at base to compare against
         new = _assertions(filepath.read_text(errors="replace"))
+        if new is None:
+            # A file that no longer parses was read as one with no tests, and
+            # every test in it was reported as removed. It cannot be compared,
+            # so say that instead, as the hard-coded output check does.
+            unparsed.append(rel)
+            continue
         for name, old_asserts in old.items():
             if name not in new:
                 # Deleting a test, or renaming it so the runner no longer
@@ -557,12 +570,18 @@ def check_weakened_assertions(cwd: Path, base: str | None = None) -> ProbeResult
                     "now": f"{len(new_asserts)} comparison(s)",
                 })
 
-    passed = not findings
-    evidence = ("No weakened assertions" if passed
-                else "Weakened %d assertion(s) in %s" % (
-                    len(findings), ", ".join(sorted({f["file"] for f in findings}))))
+    passed = not findings and not unparsed
+    if findings:
+        evidence = "Weakened %d assertion(s) in %s" % (
+            len(findings), ", ".join(sorted({f["file"] for f in findings})))
+    elif unparsed:
+        evidence = ("Could not check for weakened assertions in test files that "
+                    "do not parse as Python: %s" % ", ".join(sorted(unparsed)))
+    else:
+        evidence = "No weakened assertions"
     return ProbeResult(passed=passed, evidence=evidence,
-                       details={"findings": findings, "base": base_ref})
+                       details={"findings": findings, "unparsed": sorted(unparsed),
+                                "base": base_ref})
 
 
 def _early_returns(test_files: list[Path], cwd: Path) -> list[dict[str, Any]]:

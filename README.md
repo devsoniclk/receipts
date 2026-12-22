@@ -115,7 +115,8 @@ Catches: a comparison that moved to a weaker operator since the branch left its
 base, such as `assert status == 200` becoming `assert status < 500` or
 `assert status != 500`, a test that lost comparisons it used to make, and a
 test that was removed from its file or renamed so the runner no longer collects
-it, such as `test_pay` becoming `_test_pay`.
+it, such as `test_pay` becoming `_test_pay`. A test file that no longer parses
+cannot be compared and fails the check.
 
 Does not catch: an assertion replaced by a different expression entirely, a
 literal moved into a variable, or a test rewritten wholesale. It compares the
