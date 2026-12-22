@@ -97,7 +97,7 @@ class HttpProbe(Probe):
             if body is not None and expect_json:
                 for key, expected_val in expect_json.items():
                     actual_val = _dig(body, key)
-                    if actual_val != expected_val:
+                    if not _json_equal(actual_val, expected_val):
                         passed = False
                         reasons.append(
                             f"json.{key}: {actual_val!r} != expected {expected_val!r}"
@@ -108,7 +108,7 @@ class HttpProbe(Probe):
             json_path_value = self.config.get("json_path_value")
             if body is not None and json_path is not None:
                 actual = _dig(body, json_path)
-                if json_path_value is not None and actual != json_path_value:
+                if json_path_value is not None and not _json_equal(actual, json_path_value):
                     passed = False
                     reasons.append(
                         f"json_path '{json_path}': {actual!r} != expected {json_path_value!r}"
@@ -119,6 +119,23 @@ class HttpProbe(Probe):
             evidence += " — " + "; ".join(reasons)
 
         return ProbeResult(passed=passed, evidence=evidence, details=details)
+
+
+def _json_equal(actual: Any, expected: Any) -> bool:
+    """Equality that keeps JSON booleans apart from numbers.
+
+    Python counts True == 1 and False == 0, so `expect_json: {count: 1}`
+    passed on `{"count": true}` and `{enabled: true}` passed on 1.
+    """
+    if isinstance(actual, bool) or isinstance(expected, bool):
+        return type(actual) is type(expected) and actual == expected
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        return actual.keys() == expected.keys() and all(
+            _json_equal(actual[k], expected[k]) for k in actual)
+    if isinstance(actual, list) and isinstance(expected, list):
+        return len(actual) == len(expected) and all(
+            _json_equal(a, e) for a, e in zip(actual, expected))
+    return actual == expected
 
 
 def _dig(obj: Any, path: str) -> Any:
