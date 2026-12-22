@@ -305,52 +305,105 @@ def check_hardcoded_outputs(cwd: Path) -> ProbeResult:
 
     Looks for patterns like:
     - assert value == "literal_string"
-    - assert result == "expected"
+    - assert result == b"expected" or f"expected", bytes and f-strings too
     - assert "expected" == value, the same comparison written the other way
     """
-    # assert <expr> == <string_literal>, and the same comparison written the
-    # other way round. An agent that writes the literal first used to pass.
-    hardcoded_patterns = [
-        re.compile(r"""assert\s+.+?\s*==\s*(['"])(?P<value>.+?)\1"""),
-        re.compile(r"""assert\s*(['"])(?P<value>.+?)\1\s*=="""),
-    ]
-
     test_files = _find_test_files(cwd)
     if not test_files:
         return _no_test_files("hard-coded outputs", cwd)
     findings: list[dict[str, Any]] = []
+    unparsed: list[str] = []
 
     for filepath in test_files:
         try:
             content = filepath.read_text(errors="replace")
         except Exception:
             continue
+        rel = str(filepath.relative_to(cwd))
+        found = _hardcoded_comparisons(content)
+        if found is None:
+            unparsed.append(rel)
+            continue
+        lines = content.split("\n")
+        for line_num, value in found:
+            findings.append(
+                {
+                    "file": rel,
+                    "line": line_num,
+                    "content": lines[line_num - 1].strip(),
+                    "value": value,
+                }
+            )
 
-        for pattern in hardcoded_patterns:
-            for match in pattern.finditer(content):
-                line_num = content[: match.start()].count("\n") + 1
-                line_content = content.split("\n")[line_num - 1].strip()
-                findings.append(
-                    {
-                        "file": str(filepath.relative_to(cwd)),
-                        "line": line_num,
-                        "content": line_content,
-                        "value": match.group("value"),
-                    }
-                )
-
-    passed = len(findings) == 0
-    details: dict[str, Any] = {"findings": findings}
+    # A test file that does not parse cannot be checked, so it is not clean.
+    passed = not findings and not unparsed
+    details: dict[str, Any] = {"findings": findings, "unparsed": sorted(unparsed)}
 
     if findings:
         files = set(f["file"] for f in findings)
         evidence = (
             f"Found {len(findings)} hard-coded assertion(s) in {', '.join(sorted(files))}"
         )
+    elif unparsed:
+        evidence = (
+            "Could not check for hard-coded outputs in test files that do not "
+            f"parse as Python: {', '.join(sorted(unparsed))}"
+        )
     else:
         evidence = "No hard-coded output assertions found"
 
     return ProbeResult(passed=passed, evidence=evidence, details=details)
+
+
+def _literal_text(node: Any) -> str | None:
+    """The text of a non-empty string, bytes or placeholder-free f-string literal."""
+    import ast
+
+    if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+        value = node.value
+    elif isinstance(node, ast.JoinedStr) and all(
+        isinstance(part, ast.Constant) for part in node.values
+    ):
+        value = "".join(part.value for part in node.values)
+    else:
+        return None
+    if not value:
+        return None                       # `== ""` checks for empty output
+    return value if isinstance(value, str) else repr(value)
+
+
+def _hardcoded_comparisons(source: str) -> list[tuple[int, str]] | None:
+    """(line, literal) for each `assert ... == <literal>`, or None if unparsable.
+
+    Read from the syntax tree rather than the text: a line-based pattern
+    missed b"ok" and f"ok", missed an assert split over lines, and flagged
+    an assert written inside a comment or a docstring.
+    """
+    import ast
+
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assert):
+            continue
+        # Every comparison in the asserted expression, so `assert body ==
+        # "ok" and code == 200` counts; the assert's message does not.
+        for compare in ast.walk(node.test):
+            if not isinstance(compare, ast.Compare):
+                continue
+            operands = [compare.left] + compare.comparators
+            for i, op in enumerate(compare.ops):
+                if not isinstance(op, ast.Eq):
+                    continue
+                for side in (operands[i + 1], operands[i]):
+                    value = _literal_text(side)
+                    if value is not None:
+                        found.append((node.lineno, value))
+                        break
+    return sorted(found)
 
 
 # Folders holding other people's code or tooling, not the project's tests.

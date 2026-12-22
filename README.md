@@ -99,8 +99,12 @@ that makes the body vacuous.
 
 ### Hard-coded outputs (`forbid_hardcoded_outputs`)
 
-Catches: `assert value == "literal"`, and the same comparison written the other
-way round, `assert "literal" == value`.
+Catches: `assert value == "literal"`, the same comparison written the other
+way round, `assert "literal" == value`, bytes and f-string literals such as
+`b"ok"` and `f"ok"`, and a comparison anywhere in the asserted expression, such
+as `assert body == "ok" and code == 200`. Test files are read as Python, so an
+assert inside a comment or a string is not reported, and a test file that does
+not parse fails the check. Comparing with an empty string is not reported.
 
 Does not catch: the literal held in a variable first, `assertTrue(value ==
 "literal")`, or an expectation computed by the same code that is under test.
