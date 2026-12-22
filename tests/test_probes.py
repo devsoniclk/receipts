@@ -48,6 +48,21 @@ class TestShellProbe:
         assert "timed out" in result.evidence
 
 
+class TestProbesReadOutputThatIsNotUtf8:
+    """A Latin-1 byte in a command's output is not the command failing."""
+
+    def test_shell_probe(self, tmp_path):
+        result = ShellProbe({"cmd": "printf 'caf\\351\\n'"}).run(tmp_path)
+        assert result.passed, result.evidence
+        assert result.details["stdout"].startswith("caf")
+
+    def test_tests_probe(self, tmp_path):
+        probe = TestProbe({"cmd": "printf 'fixture caf\\351\\n1 passed in 0.01s\\n'"})
+        result = probe.run(tmp_path)
+        assert result.passed, result.evidence
+        assert result.details["total"] == 1
+
+
 class TestFileProbe:
     def test_file_exists(self, tmp_path):
         (tmp_path / "test.txt").write_text("hello")

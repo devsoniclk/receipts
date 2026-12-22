@@ -36,6 +36,10 @@ class ShellProbe(Probe):
                 shell=True,
                 capture_output=True,
                 text=True,
+                # A command may print bytes that are not valid in the locale's
+                # encoding, such as a Latin-1 file name. Strict decoding raised
+                # UnicodeDecodeError, and a command that succeeded failed the probe.
+                errors="replace",
                 timeout=timeout,
                 cwd=str(work_dir),
             )
