@@ -20,7 +20,8 @@ class HttpProbe(Probe):
     Config keys:
         url: URL to request.
         method: HTTP method (default: GET).
-        expect_status: Expected HTTP status code.
+        expect_status: Expected HTTP status code. Without it, any status
+            below 400 passes and an error status fails.
         expect_json: Dict of expected key-value pairs in JSON response.
         json_path: JSONPath-like dot-notation path to check in response.
         json_path_value: Expected value at json_path.
@@ -74,6 +75,14 @@ class HttpProbe(Probe):
                     f"status {response.status_code} != expected {expect_status}"
                 )
             details["expected_status"] = expect_status
+        elif response.status_code >= 400:
+            # A probe with no expected status used to pass on any response,
+            # so `http: {url: .../health}` passed while the server answered
+            # 500 or 404. An error status is not the endpoint working.
+            passed = False
+            reasons.append(
+                f"status {response.status_code} is an error and no expect_status was set"
+            )
 
         # Check JSON response
         if expect_json or "json_path" in self.config:
