@@ -135,30 +135,16 @@ class TestProbe(Probe):
         """
         info: dict[str, Any] = {}
 
-        # pytest summary line: "X passed, Y failed, Z skipped"
-        summary_match = re.search(
-            r"(\d+) passed", output
-        )
-        if summary_match:
-            info["passed"] = int(summary_match.group(1))
-
-        fail_match = re.search(r"(\d+) failed", output)
-        if fail_match:
-            info["failures"] = int(fail_match.group(1))
-        else:
-            info["failures"] = 0
-
-        skip_match = re.search(r"(\d+) skipped", output)
-        if skip_match:
-            info["skipped"] = int(skip_match.group(1))
-        else:
-            info["skipped"] = 0
-
-        error_match = re.search(r"(\d+) error", output)
-        if error_match:
-            info["errors"] = int(error_match.group(1))
-        else:
-            info["errors"] = 0
+        # Counts come from the runner's own summary line only. Searching the
+        # whole output read "404 error" or "2 failed logins" printed by a test
+        # or by the code under test as test outcomes, and failed a run in
+        # which every test passed.
+        counts = _summary_counts(output)
+        if "passed" in counts:
+            info["passed"] = counts["passed"]
+        info["failures"] = counts.get("failed", 0)
+        info["skipped"] = counts.get("skipped", 0)
+        info["errors"] = counts.get("error", 0)
 
         # unittest style: "Ran X tests ... OK" or "FAILED (failures=Y)"
         ran_match = re.search(r"Ran (\d+) test", output)
@@ -166,10 +152,15 @@ class TestProbe(Probe):
             total = int(ran_match.group(1))
             info["total"] = total
             info["count_read"] = True
-            # "OK (skipped=3)": unittest counts skipped tests in "Ran N".
-            unittest_skip = re.search(r"skipped=(\d+)", output)
-            if unittest_skip:
-                info["skipped"] = int(unittest_skip.group(1))
+            # "OK (skipped=3)" or "FAILED (failures=1, errors=2)" closes the
+            # run; unittest counts skipped tests in "Ran N". "expected
+            # failures=1" is a separate key and not a failure.
+            closing = re.search(r"^(?:OK|FAILED) \((.*)\)\s*$", output, re.MULTILINE)
+            if closing:
+                for part in closing.group(1).split(", "):
+                    key, _, number = part.partition("=")
+                    if key in ("failures", "errors", "skipped") and number.isdigit():
+                        info[key] = int(number)
             if not info.get("passed"):
                 info["passed"] = (total - info["failures"] - info["errors"]
                                   - info["skipped"])
@@ -219,3 +210,30 @@ class TestProbe(Probe):
             info["count_read"] = False
 
         return info
+
+
+# pytest's closing line, such as "==== 3 passed, 1 skipped in 0.12s ====" or,
+# under -q, "1 failed, 2 passed, 1 warning in 0.05s". Older releases wrote
+# "in 0.12 seconds".
+_PYTEST_SUMMARY = re.compile(
+    r"^=*\s*((?:\d+ (?:passed|failed|skipped|deselected|xfailed|xpassed|"
+    r"errors?|warnings?|rerun)(?:, )?)+) in \d+(?:\.\d+)? ?s(?:econds)?\b.*$",
+    re.MULTILINE,
+)
+
+# jest's "Tests:       1 failed, 9 passed, 10 total". Its "Test Suites:" line
+# counts files, not tests, and is not matched.
+_JEST_SUMMARY = re.compile(r"^\s*Tests:\s+(.*\d+ total)\s*$", re.MULTILINE)
+
+
+def _summary_counts(output: str) -> dict[str, int]:
+    """Outcome counts from the last pytest or jest summary line in the output."""
+    for pattern in (_PYTEST_SUMMARY, _JEST_SUMMARY):
+        matches = pattern.findall(output)
+        if matches:
+            counts: dict[str, int] = {}
+            for number, word in re.findall(r"(\d+) (\w+)", matches[-1]):
+                word = {"errors": "error", "warnings": "warning"}.get(word, word)
+                counts[word] = int(number)
+            return counts
+    return {}
