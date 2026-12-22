@@ -31,6 +31,12 @@ class FileProbe(Probe):
         must_exist = self.config.get("exists", True)
         contains = self.config.get("contains")
         matches_regex = self.config.get("matches_regex")
+        # YAML reads `contains: 2` or `contains: 1.5` as a number, and
+        # `number in str` raises TypeError. The author meant the text.
+        if contains is not None and not isinstance(contains, str):
+            contains = str(contains)
+        if matches_regex is not None and not isinstance(matches_regex, str):
+            matches_regex = str(matches_regex)
         is_dir = self.config.get("is_dir", False)
 
         details: dict[str, Any] = {"path": str(target), "rel_path": rel_path}

@@ -83,6 +83,19 @@ class TestFileProbe:
         result = probe.run(tmp_path)
         assert result.passed
 
+    @pytest.mark.parametrize("key, value, text", [
+        ("contains", 2, "version 2\n"),
+        ("contains", 1.5, "ratio: 1.5\n"),
+        ("matches_regex", 404, "status 404\n"),
+    ])
+    def test_a_number_from_yaml_is_matched_as_text(self, tmp_path, key, value, text):
+        # `contains: 2` is an int once YAML has read it, and `2 in content`
+        # raised TypeError out of the whole verification.
+        (tmp_path / "f.txt").write_text(text)
+        assert FileProbe({"path": "f.txt", key: value}).run(tmp_path).passed
+        (tmp_path / "f.txt").write_text("nothing here\n")
+        assert not FileProbe({"path": "f.txt", key: value}).run(tmp_path).passed
+
     def test_is_dir(self, tmp_path):
         (tmp_path / "mydir").mkdir()
         probe = FileProbe({"path": "mydir", "is_dir": True})
