@@ -107,6 +107,16 @@ def parse_spec(spec_path: str) -> dict[str, Any]:
             "unknown anti_gaming setting(s): %s (known: %s)"
             % (", ".join(unknown), ", ".join(sorted(ANTI_GAMING_KEYS)))
         )
+    # YAML reads an all-digit commit hash as a number, and one with a leading
+    # zero as octal: `base: 0123456` became 42798. The check then reported
+    # that a ref which exists "is not a ref here". Ask for it quoted instead.
+    base = anti_gaming.get("base")
+    if base is not None and not isinstance(base, str):
+        raise ValueError(
+            "anti_gaming.base must be a git ref written as text, but YAML read "
+            "it as %r (%s); quote it, for example base: \"1234567\""
+            % (base, type(base).__name__)
+        )
     data["anti_gaming"] = anti_gaming
 
     return data
