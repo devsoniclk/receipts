@@ -318,3 +318,66 @@ class TestHttpProbeStatus:
         from receipts.probes.http import HttpProbe
 
         assert HttpProbe({"url": f"{server}/404", "expect_status": 404}).run(tmp_path).passed
+
+
+class TestTestProbeReadsOnlyTheSummary:
+    """Text printed during a run is not a test outcome."""
+
+    def test_a_passing_unittest_run_that_logs_an_error_count_passes(self, tmp_path):
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "tests" / "test_api.py").write_text(
+            "import sys, unittest\n\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_missing(self):\n"
+            "        sys.stderr.write('GET /missing 404 error\\n')\n"
+            "        self.assertEqual(1, 1)\n"
+        )
+        result = TestProbe({"cmd": f"{sys.executable} -m unittest discover -s tests"}).run(tmp_path)
+        assert result.passed, result.evidence
+        assert result.details["errors"] == 0
+
+    def test_a_passing_pytest_run_that_prints_failed_passes(self, tmp_path):
+        (tmp_path / "test_login.py").write_text(
+            "def test_lockout():\n"
+            "    print('3 failed logins, 2 errors logged')\n"
+            "    assert True\n"
+        )
+        result = TestProbe(
+            {"cmd": f"{sys.executable} -m pytest -s -q -p no:cacheprovider"}
+        ).run(tmp_path)
+        assert result.passed, result.evidence
+        assert result.details["failures"] == 0
+        assert result.details["errors"] == 0
+        assert result.details["total"] == 1
+
+    def test_a_failing_pytest_run_is_still_counted(self, tmp_path):
+        (tmp_path / "test_pay.py").write_text(
+            "def test_ok():\n    assert True\n\ndef test_bad():\n    assert 1 == 2\n"
+        )
+        result = TestProbe(
+            {"cmd": f"{sys.executable} -m pytest -q -p no:cacheprovider"}
+        ).run(tmp_path)
+        assert not result.passed
+        assert result.details["failures"] == 1
+        assert result.details["passed"] == 1
+
+    @pytest.mark.parametrize("output, expected", [
+        ("==== 2 failed, 3 passed, 1 error in 0.40s ====", (3, 2, 1)),
+        ("3 passed, 2 errors in 1.2 seconds", (3, 0, 2)),
+        ("Test Suites: 2 failed, 2 total\nTests:       1 failed, 9 passed, 10 total", (9, 1, 0)),
+    ])
+    def test_runner_summaries(self, output, expected):
+        info = TestProbe({"cmd": "x"})._parse_output(output)
+        assert (info["passed"], info["failures"], info["errors"]) == expected
+
+    def test_a_failed_unittest_run_counts_its_failures(self):
+        info = TestProbe({"cmd": "x"})._parse_output(
+            "Ran 4 tests in 0.1s\n\nFAILED (failures=1, errors=1, skipped=1)\n"
+        )
+        assert (info["failures"], info["errors"], info["skipped"], info["passed"]) == (1, 1, 1, 1)
+
+    def test_an_expected_failure_is_not_a_failure(self):
+        info = TestProbe({"cmd": "x"})._parse_output(
+            "Ran 2 tests in 0.1s\n\nOK (expected failures=1)\n"
+        )
+        assert info["failures"] == 0
