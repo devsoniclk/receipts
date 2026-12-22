@@ -162,9 +162,10 @@ def check_test_file_edits(cwd: Path, base: str | None = None) -> ProbeResult:
         ["diff", "--no-renames", "--cached", "--name-only", "HEAD"], cwd
     )
 
-    # Also check untracked files
+    # Also check untracked files. --full-name lists them from the repository
+    # root, as git diff lists everything else, so one path names one file.
     rc3, stdout3, _ = _run_git(
-        ["ls-files", "--others", "--exclude-standard"], cwd
+        ["ls-files", "--others", "--exclude-standard", "--full-name"], cwd
     )
 
     all_changed = set()
@@ -224,14 +225,25 @@ def check_test_file_edits(cwd: Path, base: str | None = None) -> ProbeResult:
     # carries pytest configuration - addopts, testpaths, markers. The base
     # version is read too: deleting the [tool.pytest] section, and with it a
     # coverage floor or -W error, left nothing to find in the file as it is now.
-    if "pyproject.toml" in all_changed:
+    # Every changed pyproject.toml is read, not only one at the repository
+    # root: a project in app/ with its spec in app/ changed app/pyproject.toml,
+    # which git lists by that path, and the section went unnoticed.
+    rc_top, top_out, _ = _run_git(["rev-parse", "--show-toplevel"], cwd)
+    top = Path(top_out.strip()) if rc_top == 0 and top_out.strip() else cwd
+    for path in sorted(all_changed):
+        if path.rsplit("/", 1)[-1] != "pyproject.toml":
+            continue
+        if _SKIP_DIRS.intersection(path.split("/")[:-1]):
+            continue
         try:
-            now = (cwd / "pyproject.toml").read_text(errors="replace")
+            now = (top / path).read_text(errors="replace")
         except OSError:
             now = ""
-        _, then, _ = _run_git(["show", f"{base}:./pyproject.toml"], cwd)
+        # Paths from git diff are relative to the root, which is how
+        # `git show <ref>:<path>` reads a path without "./".
+        _, then, _ = _run_git(["show", f"{base}:{path}"], cwd)
         if "[tool.pytest" in now or "[tool.pytest" in then:
-            modified_tests.add("pyproject.toml")
+            modified_tests.add(path)
 
     passed = len(modified_tests) == 0
     details: dict[str, Any] = {
