@@ -63,17 +63,14 @@ working directory, and fail rather than pass when there are none to read.
 ### Test file tampering (`forbid_test_edits`)
 
 Catches: changes to test files, and to the files that decide whether tests run
-at all, on the branch and in the working tree: `conftest.py`, `pytest.ini`,
-`tox.ini`, `setup.cfg`, and `pyproject.toml` when it carries pytest
-configuration. Deleted test files are named separately in the result, and so
-is a test file moved or renamed to a name that no longer looks like a test,
-such as `tests/test_pay.py` becoming `pay_check.py`.
 at all, on the branch and in the working tree. Test files are Python's
 `test_*.py` and `*_test.py`, Go's `*_test.go`, JavaScript and TypeScript
 `*.test.*` and `*.spec.*` files, and anything under `tests/`, `test/` or
 `__tests__/`. The files that decide whether tests run are `conftest.py`,
 `pytest.ini`, `tox.ini`, `setup.cfg`, and `pyproject.toml` when it carries
-pytest configuration. Deleted test files are named separately in the result.
+pytest configuration. Deleted test files are named separately in the result,
+and so is a test file moved or renamed to a name that no longer looks like a
+test, such as `tests/test_pay.py` becoming `pay_check.py`.
 
 The comparison reaches back to the commit the branch left the default branch, so
 editing a test and committing it does not verify clean. `base` sets that ref
