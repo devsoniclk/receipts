@@ -73,6 +73,15 @@ class FileProbe(Probe):
                     evidence=f"Path exists but is not a directory: {rel_path}",
                     details=details,
                 )
+            # A directory has no content to search, and returning here used
+            # to pass the probe without running contains or matches_regex.
+            if contains is not None or matches_regex is not None:
+                return ProbeResult(
+                    passed=False,
+                    evidence=f"contains and matches_regex check a file's content, "
+                             f"so they cannot be used with is_dir: {rel_path}",
+                    details=details,
+                )
             return ProbeResult(
                 passed=True,
                 evidence=f"Directory exists: {rel_path}",
