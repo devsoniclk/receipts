@@ -42,6 +42,10 @@ def verify_cmd(spec_file: str, as_json: bool, workdir: str | None) -> None:
             console = Console()
             report = verdict.to_report()
 
+            # Every line goes out as Text, never as a markup string: evidence
+            # quotes command output, file names and regexes, and printing
+            # "[/]" from a probe's stderr as markup raised MarkupError and
+            # replaced the report with a traceback.
             for line in report.split("\n"):
                 if line.startswith("✅"):
                     console.print(Text(line, style="bold green"))
@@ -52,7 +56,7 @@ def verify_cmd(spec_file: str, as_json: bool, workdir: str | None) -> None:
                 elif line.startswith("  [✓]"):
                     console.print(Text(line, style="green"))
                 else:
-                    console.print(line)
+                    console.print(Text(line))
         except ImportError:
             click.echo(verdict.to_report())
 
