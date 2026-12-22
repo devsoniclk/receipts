@@ -68,9 +68,10 @@ at all, on the branch and in the working tree. Test files are Python's
 `*.test.*` and `*.spec.*` files, and anything under `tests/`, `test/` or
 `__tests__/`. The files that decide whether tests run are `conftest.py`,
 `pytest.ini`, `tox.ini`, `setup.cfg`, and `pyproject.toml` when it carries
-pytest configuration. Deleted test files are named separately in the result,
-and so is a test file moved or renamed to a name that no longer looks like a
-test, such as `tests/test_pay.py` becoming `pay_check.py`.
+pytest configuration or carried it at the base, so deleting the
+`[tool.pytest]` section counts. Deleted test files are named separately in the
+result, and so is a test file moved or renamed to a name that no longer looks
+like a test, such as `tests/test_pay.py` becoming `pay_check.py`.
 
 The comparison reaches back to the commit the branch left the default branch, so
 editing a test and committing it does not verify clean. `base` sets that ref

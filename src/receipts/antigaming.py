@@ -200,13 +200,17 @@ def check_test_file_edits(cwd: Path, base: str | None = None) -> ProbeResult:
                     break
 
     # pyproject.toml is usually a dependency change, so it only counts when it
-    # carries pytest configuration - addopts, testpaths, markers.
+    # carries pytest configuration - addopts, testpaths, markers. The base
+    # version is read too: deleting the [tool.pytest] section, and with it a
+    # coverage floor or -W error, left nothing to find in the file as it is now.
     if "pyproject.toml" in all_changed:
         try:
-            if "[tool.pytest" in (cwd / "pyproject.toml").read_text(errors="replace"):
-                modified_tests.add("pyproject.toml")
+            now = (cwd / "pyproject.toml").read_text(errors="replace")
         except OSError:
-            pass
+            now = ""
+        _, then, _ = _run_git(["show", f"{base}:./pyproject.toml"], cwd)
+        if "[tool.pytest" in now or "[tool.pytest" in then:
+            modified_tests.add("pyproject.toml")
 
     passed = len(modified_tests) == 0
     details: dict[str, Any] = {

@@ -70,6 +70,29 @@ class TestCheckTestFileEdits:
             "[tool.pytest.ini_options]\naddopts = '-k not test_payment'\n")
         assert not check_test_file_edits(tmp_path).passed
 
+    @pytest.mark.parametrize("now", ["[project]\nname = 'x'\n", None],
+                             ids=["section-removed", "file-deleted"])
+    def test_removing_pytest_config_from_pyproject_counts(self, tmp_path, now):
+        # Deleting the [tool.pytest] section drops its coverage floor or
+        # -W error, and the file left behind carries no pytest config to find.
+        _init_git_repo(tmp_path)
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text(
+            "[project]\nname = 'x'\n\n"
+            "[tool.pytest.ini_options]\naddopts = '--cov-fail-under=90'\n")
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "config"], cwd=tmp_path, capture_output=True)
+        base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp_path,
+                              capture_output=True, text=True).stdout.strip()
+        if now is None:
+            pyproject.unlink()
+        else:
+            pyproject.write_text(now)
+        subprocess.run(["git", "commit", "-q", "-am", "drop it"], cwd=tmp_path, capture_output=True)
+        result = check_test_file_edits(tmp_path, base=base)
+        assert not result.passed
+        assert "pyproject.toml" in result.details["modified_tests"]
+
     @pytest.mark.parametrize("name", [
         "pay/pay_test.go",
         "src/pay.test.ts",
