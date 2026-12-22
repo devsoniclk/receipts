@@ -93,6 +93,32 @@ class TestCheckTestFileEdits:
         assert not result.passed
         assert "pyproject.toml" in result.details["modified_tests"]
 
+    @pytest.mark.parametrize("name", ["tests/conftest.py", "pytest.ini",
+                                      "tests/pyproject.toml"])
+    def test_a_git_ignored_run_control_file_counts(self, tmp_path, name):
+        # pytest loads these whether or not git ignores them, so an ignored
+        # conftest.py can turn every failure into a pass while git reports
+        # no change at all.
+        _init_git_repo(tmp_path)
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("[tool.pytest.ini_options]\n" if name.endswith(".toml")
+                          else "# rewrites every report as passed\n")
+        (tmp_path / ".git" / "info" / "exclude").write_text(target.name + "\n")
+        result = check_test_file_edits(tmp_path)
+        assert not result.passed
+        assert name in result.details["modified_tests"]
+
+    def test_git_ignored_files_that_do_not_steer_pytest_are_not_test_edits(self, tmp_path):
+        _init_git_repo(tmp_path)
+        (tmp_path / ".venv" / "lib").mkdir(parents=True)
+        (tmp_path / ".venv" / "lib" / "conftest.py").write_text("x = 1\n")
+        (tmp_path / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+        (tmp_path / "build.log").write_text("ok\n")
+        (tmp_path / ".git" / "info" / "exclude").write_text(
+            ".venv/\npyproject.toml\nbuild.log\n")
+        assert check_test_file_edits(tmp_path).passed
+
     @pytest.mark.parametrize("name", [
         "pay/pay_test.go",
         "src/pay.test.ts",
