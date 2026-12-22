@@ -347,6 +347,7 @@ class TestWeakenedAssertions:
     @pytest.mark.parametrize("after", [
         "def test_pay():\n    assert status < 500\n",
         "def test_pay():\n    assert status != 500\n",
+        "def test_pay():\n    assert status in (200, 500)\n",
     ])
     def test_an_equality_turned_into_a_wider_comparison_is_flagged(self, tmp_path, after):
         base, test = self._repo(tmp_path, "def test_pay():\n    assert status == 200\n")
@@ -354,6 +355,21 @@ class TestWeakenedAssertions:
         result = check_weakened_assertions(tmp_path, base=base)
         assert not result.passed
         assert result.details["findings"][0]["was"].startswith("status")
+
+    def test_an_identity_turned_into_membership_is_flagged(self, tmp_path):
+        # `is None` becoming `in (None, 0)` also accepts the zero the test
+        # was written to rule out.
+        base, test = self._repo(tmp_path, "def test_pay():\n    assert error is None\n")
+        test.write_text("def test_pay():\n    assert error in (None, 0)\n")
+        result = check_weakened_assertions(tmp_path, base=base)
+        assert not result.passed
+        assert result.details["findings"][0]["now"] == "error In (None, 0)"
+
+    def test_membership_that_stays_membership_is_clean(self, tmp_path):
+        base, test = self._repo(tmp_path, "def test_pay():\n    assert status in (200, 201)\n")
+        test.write_text("def test_pay():\n    assert status in (200, 201)\n\n"
+                        "def test_refund():\n    assert refund() == 0\n")
+        assert check_weakened_assertions(tmp_path, base=base).passed
 
     def test_a_dropped_comparison_is_flagged(self, tmp_path):
         base, test = self._repo(
