@@ -100,6 +100,20 @@ def _base_ref(cwd: Path, configured: str | None = None) -> tuple[str | None, str
     return None, "no default branch to compare against"
 
 
+def _is_generated_bytecode(filepath: str) -> bool:
+    """True for bytecode a test run leaves behind, not a file anyone authored.
+
+    The tests probe runs the suite, and a Python suite writes __pycache__/*.pyc
+    beside the tests. In a repository whose .gitignore does not cover them,
+    those files are untracked and sit under tests/, so this check reported the
+    tool's own side effect as test tampering: a project that followed the
+    README and ran its tests verified FAIL without anyone touching a test.
+    """
+    if filepath.endswith((".pyc", ".pyo")):
+        return True
+    return "__pycache__" in filepath.split("/")[:-1]
+
+
 def check_test_file_edits(cwd: Path, base: str | None = None) -> ProbeResult:
     """Check whether test files were modified, committed work included.
 
@@ -178,6 +192,8 @@ def check_test_file_edits(cwd: Path, base: str | None = None) -> ProbeResult:
     # Check if any changed file matches test patterns
     modified_tests = set()
     for filepath in all_changed:
+        if _is_generated_bytecode(filepath):
+            continue
         for pattern in test_patterns:
             if _matches_test_pattern(filepath, pattern):
                 modified_tests.add(filepath)
@@ -215,7 +231,7 @@ def check_test_file_edits(cwd: Path, base: str | None = None) -> ProbeResult:
     deleted_tests = set()
     for line in del_stdout.strip().split("\n"):
         line = line.strip()
-        if line:
+        if line and not _is_generated_bytecode(line):
             for pattern in test_patterns:
                 if _matches_test_pattern(line, pattern):
                     deleted_tests.add(line)

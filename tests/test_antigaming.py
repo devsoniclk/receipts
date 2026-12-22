@@ -656,3 +656,35 @@ def test_a_scan_with_no_test_files_is_an_error_not_a_pass(tmp_path, check):
     result = check(tmp_path)
     assert result.passed is False
     assert "no Python test files" in result.evidence
+
+
+class TestGeneratedBytecodeIsNotAnEdit:
+    """A test run writes __pycache__ beside the tests; that is not tampering."""
+
+    def test_pycache_under_tests_is_ignored(self, tmp_path):
+        _init_git_repo(tmp_path)
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "tests" / "test_pay.py").write_text(
+            "def test_ok():\n    assert True\n"
+        )
+        # The test file itself is committed, as it would be in a real project;
+        # the only thing the run leaves behind is the bytecode.
+        subprocess.run(["git", "add", "."], cwd=str(tmp_path), capture_output=True)
+        subprocess.run(
+            ["git", "commit", "-m", "add tests"], cwd=str(tmp_path), capture_output=True
+        )
+        cache = tmp_path / "tests" / "__pycache__"
+        cache.mkdir()
+        (cache / "test_pay.cpython-310.pyc").write_bytes(b"\x00\x01")
+        result = check_test_file_edits(tmp_path)
+        assert result.passed, result.evidence
+
+    def test_a_real_untracked_test_file_still_counts(self, tmp_path):
+        _init_git_repo(tmp_path)
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "tests" / "test_pay.py").write_text(
+            "def test_ok():\n    assert True\n"
+        )
+        result = check_test_file_edits(tmp_path)
+        assert not result.passed
+        assert "test_pay.py" in result.evidence
