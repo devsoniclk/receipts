@@ -378,6 +378,39 @@ class TestHttpProbeJsonTypes:
         assert self._run(tmp_path, body, expect_json=expected).passed
 
 
+class TestHttpProbeMissingJson:
+    """A key or path that is not in the body is not a JSON null."""
+
+    def _run(self, tmp_path, body, **config):
+        import httpx
+        from receipts.probes.http import HttpProbe
+
+        with patch("receipts.probes.http.httpx.request",
+                   return_value=httpx.Response(200, json=body)):
+            return HttpProbe({"url": "http://x/health", **config}).run(tmp_path)
+
+    @pytest.mark.parametrize("path", ["user.id", "items.3", "user.id.value"])
+    def test_a_json_path_that_is_not_there_fails(self, tmp_path, path):
+        result = self._run(tmp_path, {"user": {}, "items": [1]}, json_path=path)
+        assert not result.passed
+        assert "not found" in result.evidence
+
+    def test_an_expected_null_does_not_match_a_missing_key(self, tmp_path):
+        result = self._run(tmp_path, {"status": "ok"}, expect_json={"error": None})
+        assert not result.passed
+        assert "json.error: missing" in result.evidence
+
+    @pytest.mark.parametrize("config", [
+        {"json_path": "user.id"},
+        {"json_path": "user.deleted_at"},
+        {"expect_json": {"user.deleted_at": None}},
+        {"json_path": "items.0", "json_path_value": 1},
+    ])
+    def test_a_path_that_is_there_still_passes(self, tmp_path, config):
+        body = {"user": {"id": 7, "deleted_at": None}, "items": [1]}
+        assert self._run(tmp_path, body, **config).passed
+
+
 class TestTestProbeReadsOnlyTheSummary:
     """Text printed during a run is not a test outcome."""
 
