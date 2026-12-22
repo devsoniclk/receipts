@@ -41,8 +41,10 @@ receipts verify task.yaml
 
 - `shell` — command exits with expected code
 - `http` — URL returns expected status and/or JSON values; without
-  `expect_status`, a response of 400 or above fails, and a JSON `true` or
-  `false` does not match the number `1` or `0`
+  `expect_status`, a response of 400 or above fails, a JSON `true` or
+  `false` does not match the number `1` or `0`, and a key missing from the
+  response does not match an expected `null`. A `json_path` given without
+  `json_path_value` must be present in the response.
 - `file` — file exists, contains expected content
 - `tests` — test suite passes, and the runner reports that it actually ran a test
 

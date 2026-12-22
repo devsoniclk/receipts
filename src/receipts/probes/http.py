@@ -23,7 +23,8 @@ class HttpProbe(Probe):
         expect_status: Expected HTTP status code. Without it, any status
             below 400 passes and an error status fails.
         expect_json: Dict of expected key-value pairs in JSON response.
-        json_path: JSONPath-like dot-notation path to check in response.
+        json_path: JSONPath-like dot-notation path that must be present in
+            the response.
         json_path_value: Expected value at json_path.
         timeout: Request timeout in seconds (default: 10).
     """
@@ -97,7 +98,14 @@ class HttpProbe(Probe):
             if body is not None and expect_json:
                 for key, expected_val in expect_json.items():
                     actual_val = _dig(body, key)
-                    if not _json_equal(actual_val, expected_val):
+                    if actual_val is _MISSING:
+                        # A missing key read as None, so `expect_json:
+                        # {error: null}` passed on a body without it.
+                        passed = False
+                        reasons.append(
+                            f"json.{key}: missing, expected {expected_val!r}"
+                        )
+                    elif not _json_equal(actual_val, expected_val):
                         passed = False
                         reasons.append(
                             f"json.{key}: {actual_val!r} != expected {expected_val!r}"
@@ -108,7 +116,12 @@ class HttpProbe(Probe):
             json_path_value = self.config.get("json_path_value")
             if body is not None and json_path is not None:
                 actual = _dig(body, json_path)
-                if json_path_value is not None and not _json_equal(actual, json_path_value):
+                if actual is _MISSING:
+                    # json_path alone passed on any JSON body, the path
+                    # present or not, so it checked nothing.
+                    passed = False
+                    reasons.append(f"json_path '{json_path}' not found in response")
+                elif json_path_value is not None and not _json_equal(actual, json_path_value):
                     passed = False
                     reasons.append(
                         f"json_path '{json_path}': {actual!r} != expected {json_path_value!r}"
@@ -138,17 +151,24 @@ def _json_equal(actual: Any, expected: Any) -> bool:
     return actual == expected
 
 
+# What _dig returns for a path that is not in the body, which is not the
+# same as a JSON null at that path.
+_MISSING = object()
+
+
 def _dig(obj: Any, path: str) -> Any:
-    """Traverse a nested dict/list by dot-separated path."""
+    """Traverse a nested dict/list by dot-separated path, or return _MISSING."""
     current = obj
     for part in path.split("."):
         if isinstance(current, dict):
-            current = current.get(part)
+            if part not in current:
+                return _MISSING
+            current = current[part]
         elif isinstance(current, list):
             try:
                 current = current[int(part)]
             except (ValueError, IndexError):
-                return None
+                return _MISSING
         else:
-            return None
+            return _MISSING
     return current
