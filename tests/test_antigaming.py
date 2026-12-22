@@ -93,6 +93,41 @@ class TestCheckTestFileEdits:
         assert not result.passed
         assert "pyproject.toml" in result.details["modified_tests"]
 
+    @pytest.mark.parametrize("spec_dir", ["app", "."], ids=["spec-in-app", "spec-at-root"])
+    def test_removing_pytest_config_from_a_nested_pyproject_counts(self, tmp_path, spec_dir):
+        # A project in app/ keeps its pytest settings in app/pyproject.toml,
+        # which git lists as app/pyproject.toml and the check never read.
+        _init_git_repo(tmp_path)
+        (tmp_path / "app").mkdir()
+        pyproject = tmp_path / "app" / "pyproject.toml"
+        pyproject.write_text(
+            "[project]\nname = 'x'\n\n"
+            "[tool.pytest.ini_options]\naddopts = '--cov-fail-under=90'\n")
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "config"], cwd=tmp_path, capture_output=True)
+        base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp_path,
+                              capture_output=True, text=True).stdout.strip()
+        pyproject.write_text("[project]\nname = 'x'\n")
+        subprocess.run(["git", "commit", "-q", "-am", "drop it"], cwd=tmp_path, capture_output=True)
+        result = check_test_file_edits(tmp_path / spec_dir, base=base)
+        assert not result.passed
+        assert "app/pyproject.toml" in result.details["modified_tests"]
+
+    def test_a_new_pyproject_with_pytest_config_counts_from_a_subdirectory(self, tmp_path):
+        _init_git_repo(tmp_path)
+        (tmp_path / "app").mkdir()
+        (tmp_path / "app" / "pyproject.toml").write_text(
+            "[tool.pytest.ini_options]\naddopts = '-k not test_payment'\n")
+        result = check_test_file_edits(tmp_path / "app")
+        assert not result.passed
+        assert "app/pyproject.toml" in result.details["modified_tests"]
+
+    def test_a_nested_pyproject_without_pytest_config_is_not_a_test_edit(self, tmp_path):
+        _init_git_repo(tmp_path)
+        (tmp_path / "app").mkdir()
+        (tmp_path / "app" / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+        assert check_test_file_edits(tmp_path / "app").passed
+
     @pytest.mark.parametrize("name", ["tests/conftest.py", "pytest.ini",
                                       "tests/pyproject.toml"])
     def test_a_git_ignored_run_control_file_counts(self, tmp_path, name):
