@@ -349,6 +349,27 @@ class TestWeakenedAssertions:
         assert finding["test"] == "test_refund"
         assert finding["now"] == "removed"
 
+    def test_a_file_that_no_longer_parses_is_reported_once_not_as_removed_tests(self, tmp_path):
+        # A syntax error read as a file with no tests, so every test in it was
+        # reported as removed and the report pointed at the wrong problem.
+        base, test = self._repo(
+            tmp_path,
+            "def test_pay():\n    assert status == 200\n\n"
+            "def test_refund():\n    assert refund() == 0\n",
+        )
+        test.write_text("def test_pay(:\n    assert status == 200\n\n"
+                        "def test_refund():\n    assert refund() == 0\n")
+        result = check_weakened_assertions(tmp_path, base=base)
+        assert not result.passed
+        assert result.details["findings"] == []
+        assert result.details["unparsed"] == ["tests/test_pay.py"]
+        assert "do not parse" in result.evidence
+
+    def test_a_file_that_did_not_parse_at_base_is_not_compared(self, tmp_path):
+        base, test = self._repo(tmp_path, "def test_pay(:\n    assert status == 200\n")
+        test.write_text("def test_pay():\n    assert status == 200\n")
+        assert check_weakened_assertions(tmp_path, base=base).passed
+
     def test_an_added_test_is_clean(self, tmp_path):
         base, test = self._repo(tmp_path, "def test_pay():\n    assert status == 200\n")
         test.write_text("def test_pay():\n    assert status == 200\n\n"
