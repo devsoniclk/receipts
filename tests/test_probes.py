@@ -10,7 +10,7 @@ import pytest
 from receipts.probes.base import ProbeResult
 from receipts.probes.shell import ShellProbe
 from receipts.probes.file import FileProbe
-from receipts.probes.tests import TestProbe
+from receipts.probes.tests import TestProbe, names_a_test_runner
 
 
 class TestProbeResult:
@@ -57,7 +57,8 @@ class TestProbesReadOutputThatIsNotUtf8:
         assert result.details["stdout"].startswith("caf")
 
     def test_tests_probe(self, tmp_path):
-        probe = TestProbe({"cmd": "printf 'fixture caf\\351\\n1 passed in 0.01s\\n'"})
+        probe = TestProbe({"cmd": "printf 'fixture caf\\351\\n1 passed in 0.01s\\n'",
+                           "require_known_runner": False})
         result = probe.run(tmp_path)
         assert result.passed, result.evidence
         assert result.details["total"] == 1
@@ -282,7 +283,8 @@ class TestGoTestOutput:
         assert info["total"] == 1
 
     def test_packages_that_ran_tests_still_count(self, tmp_path):
-        probe = TestProbe({"cmd": "printf 'ok  \\texample.com/pay\\t0.004s\\n'"})
+        probe = TestProbe({"cmd": "printf 'ok  \\texample.com/pay\\t0.004s\\n'",
+                           "require_known_runner": False})
         result = probe.run(tmp_path)
         assert result.passed, result.evidence
         assert result.details["total"] == 1
@@ -500,3 +502,48 @@ class TestTestProbeReadsOnlyTheSummary:
             "Ran 2 tests in 0.1s\n\nOK (expected failures=1)\n"
         )
         assert info["failures"] == 0
+
+
+class TestTheCommandHasToNameARunner:
+    """A summary line is text; only the command says who wrote it."""
+
+    def test_the_echo_cheat_fails(self, tmp_path):
+        probe = TestProbe({"cmd": 'echo "===== 1 passed in 0.01s ====="'})
+        result = probe.run(tmp_path)
+        assert not result.passed
+        assert "does not name a test runner" in result.evidence
+
+    def test_a_direct_pytest_call_passes(self, tmp_path):
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "tests" / "test_ok.py").write_text(
+            "def test_ok():\n    assert True\n"
+        )
+        probe = TestProbe({"cmd": f"{sys.executable} -m pytest -q tests"})
+        result = probe.run(tmp_path)
+        assert result.passed, result.evidence
+
+    def test_make_test_fails_until_the_wrapper_is_allowed(self, tmp_path):
+        (tmp_path / "Makefile").write_text(
+            "test:\n\t@echo '===== 1 passed in 0.01s ====='\n"
+        )
+        assert not TestProbe({"cmd": "make test"}).run(tmp_path).passed
+        waived = TestProbe({"cmd": "make test", "require_known_runner": False})
+        assert waived.run(tmp_path).passed
+
+    def test_npm_test_fails_until_the_wrapper_is_allowed(self, tmp_path):
+        (tmp_path / "package.json").write_text(
+            '{"name": "x", "version": "1.0.0", '
+            '"scripts": {"test": "echo \\"===== 1 passed in 0.01s =====\\""}}'
+        )
+        assert not TestProbe({"cmd": "npm test --silent"}).run(tmp_path).passed
+        waived = TestProbe({"cmd": "npm test --silent", "require_known_runner": False})
+        assert waived.run(tmp_path).passed
+
+    def test_runner_names(self):
+        for cmd in ["pytest -q", "python3 -m pytest tests", "python -m unittest",
+                    "unittest discover", "npx jest", "node --test", "go test ./...",
+                    "tox", "/usr/bin/pytest tests/", "FOO=1 pytest"]:
+            assert names_a_test_runner(cmd), cmd
+        for cmd in ["make test", "npm test", "echo '1 passed'", "true",
+                    "python3 -c \"print('1 passed')\"", "bash -c 'pytest'"]:
+            assert not names_a_test_runner(cmd), cmd

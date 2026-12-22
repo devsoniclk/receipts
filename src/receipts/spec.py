@@ -22,7 +22,7 @@ PROBE_KEYS = {
                        "json_path", "json_path_value", "timeout"}),
     "file": frozenset({"path", "exists", "contains", "matches_regex", "is_dir"}),
     "tests": frozenset({"cmd", "must_pass", "timeout", "working_dir",
-                        "require_test_count"}),
+                        "require_test_count", "require_known_runner"}),
 }
 
 

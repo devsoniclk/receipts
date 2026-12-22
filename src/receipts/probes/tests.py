@@ -3,11 +3,52 @@
 from __future__ import annotations
 
 import re
+import shlex
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from receipts.probes.base import Probe, ProbeResult
+
+
+# A command that names one of these is running a test runner, so the summary it
+# prints is the runner's own. Anything else may be printing a summary itself,
+# and no amount of reading text can tell the two apart.
+_RUNNERS = {"pytest", "py.test", "jest", "vitest", "tox", "nox", "trial", "rspec"}
+_RUNNER_PREFIXES = {"npx", "pnpm", "yarn", "bunx"}
+_PYTHON_MODULES = {"pytest", "unittest"}
+
+
+def names_a_test_runner(cmd: str) -> bool:
+    """True when the command runs a known test runner directly.
+
+    `echo "===== 1 passed in 0.01s ====="` is a complete test suite as far as
+    the output parser can see, so the probe has to look at the command as well
+    as what it printed.
+    """
+    try:
+        tokens = shlex.split(cmd)
+    except ValueError:
+        return False
+    while tokens and (tokens[0] == "env" or ("=" in tokens[0] and not tokens[0].startswith("-"))):
+        tokens = tokens[1:]
+    if not tokens:
+        return False
+    first = tokens[0].rsplit("/", 1)[-1]
+    rest = tokens[1:]
+    if first in _RUNNERS or first == "unittest":
+        return True
+    if first.startswith("python") and len(rest) >= 2 and rest[0] == "-m" and rest[1] in _PYTHON_MODULES:
+        return True
+    if first in _RUNNER_PREFIXES and rest and rest[0] in _RUNNERS:
+        return True
+    if first == "node" and "--test" in rest:
+        return True
+    if first == "go" and rest[:1] == ["test"]:
+        return True
+    if first == "coverage" and "-m" in rest and "pytest" in rest:
+        return True
+    return False
 
 
 class TestProbe(Probe):
@@ -116,6 +157,20 @@ class TestProbe(Probe):
                 # and checks exactly as much as running none.
                 passed = False
                 reasons.append("every test the command found was skipped")
+
+        # A summary line is text, and text does not say who wrote it. Unless
+        # the command names a runner, an agent can satisfy this probe by
+        # printing the summary itself, which is the one thing the probe exists
+        # to prevent. Wrappers that print their own summary opt out explicitly.
+        if must_pass and require_count and self.config.get("require_known_runner", True):
+            if not names_a_test_runner(cmd):
+                passed = False
+                reasons.append(
+                    "the command does not name a test runner, so its output "
+                    "cannot be told apart from text it printed itself; point "
+                    "cmd at the runner, or set require_known_runner: false "
+                    "for a wrapper"
+                )
 
         ran = test_info.get("total")
         evidence = f"Tests ({cmd}): {test_info.get('passed', '?')} passed"
