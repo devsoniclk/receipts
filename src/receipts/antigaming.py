@@ -182,6 +182,27 @@ def check_test_file_edits(cwd: Path, base: str | None = None) -> ProbeResult:
                 modified_tests.add(filepath)
                 break
 
+    # pytest reads conftest.py and its configuration files whether or not git
+    # ignores them, so an ignored conftest.py that rewrites every failure as a
+    # pass, listed in .git/info/exclude, changed no file git reports.
+    _, ignored, _ = _run_git(
+        ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"], cwd
+    )
+    for line in ignored.splitlines():
+        line = line.strip()
+        name = line.rsplit("/", 1)[-1]
+        if name not in _RUN_CONTROL_FILES:
+            continue
+        if _SKIP_DIRS.intersection(line.split("/")[:-1]):
+            continue
+        if name == "pyproject.toml":
+            try:
+                if "[tool.pytest" not in (cwd / line).read_text(errors="replace"):
+                    continue
+            except OSError:
+                continue
+        modified_tests.add(line)
+
     # Check for deleted test files specifically
     _, del_stdout, _ = _run_git(
         ["diff", "--no-renames", "--diff-filter=D", "--name-only", "HEAD"], cwd
@@ -412,6 +433,9 @@ def _hardcoded_comparisons(source: str) -> list[tuple[int, str]] | None:
 
 # Folders holding other people's code or tooling, not the project's tests.
 _SKIP_DIRS = {".git", ".venv", "venv", "env", ".tox", ".nox", "node_modules", "site-packages", "__pycache__"}
+
+# Files that decide which tests pytest runs and how it reports them.
+_RUN_CONTROL_FILES = {"conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml"}
 
 
 # assert status == 200 becoming assert status < 500 accepts a wider set of
