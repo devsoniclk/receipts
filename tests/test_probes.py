@@ -117,6 +117,15 @@ class TestFileProbe:
         result = probe.run(tmp_path)
         assert result.passed
 
+    @pytest.mark.parametrize("key", ["contains", "matches_regex"])
+    def test_a_content_check_with_is_dir_fails_instead_of_being_ignored(self, tmp_path, key):
+        # The directory branch returned a pass before the content checks ran,
+        # so the probe passed whatever the expected content was.
+        (tmp_path / "mydir").mkdir()
+        result = FileProbe({"path": "mydir", "is_dir": True, key: "done"}).run(tmp_path)
+        assert not result.passed
+        assert "is_dir" in result.evidence
+
     def test_no_path(self, tmp_path):
         probe = FileProbe({})
         result = probe.run(tmp_path)
