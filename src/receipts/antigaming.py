@@ -452,10 +452,11 @@ _RUN_CONTROL_FILES = {"conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "pypr
 
 # assert status == 200 becoming assert status < 500 accepts a wider set of
 # outcomes than the test was written for. Equality and identity are the
-# strongest comparisons; the operators below each accept more.
+# strongest comparisons; the operators below each accept more, membership
+# included: assert status in (200, 500) also passes on the error.
 _STRONGER_THAN = {
-    "Eq": {"NotEq", "Lt", "LtE", "Gt", "GtE", "IsNot", "NotIn"},
-    "Is": {"IsNot", "NotEq"},
+    "Eq": {"NotEq", "Lt", "LtE", "Gt", "GtE", "IsNot", "In", "NotIn"},
+    "Is": {"IsNot", "NotEq", "In"},
     "In": {"NotIn"},
 }
 
