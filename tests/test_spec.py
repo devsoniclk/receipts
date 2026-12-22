@@ -109,6 +109,23 @@ def test_an_anti_gaming_section_that_is_not_a_mapping_is_rejected(tmp_path):
     with pytest.raises(ValueError, match="anti_gaming"):
         parse_spec(str(spec))
 
+@pytest.mark.parametrize("written", ["1234567", "0123456"])
+def test_a_commit_hash_yaml_reads_as_a_number_is_rejected(tmp_path, written):
+    # An all digit short hash is an int to YAML, and a leading zero makes it
+    # octal, so the check looked up the wrong ref and called it missing.
+    spec = tmp_path / "task.yaml"
+    spec.write_text(SPEC_HEAD + "anti_gaming:\n  forbid_test_edits: true\n"
+                    "  base: %s\n" % written)
+    with pytest.raises(ValueError, match="quote it"):
+        parse_spec(str(spec))
+
+
+def test_a_quoted_commit_hash_is_accepted(tmp_path):
+    spec = tmp_path / "task.yaml"
+    spec.write_text(SPEC_HEAD + "anti_gaming:\n  base: '0123456'\n")
+    assert parse_spec(str(spec))["anti_gaming"]["base"] == "0123456"
+
+
 @pytest.mark.parametrize("probe", [
     "  - http:\n      url: http://localhost:8000/health\n      expect_stauts: 404\n",
     "  - file:\n      path: README.md\n      contain: done\n",

@@ -167,7 +167,8 @@ anti_gaming:
   forbid_skipped_tests: true
   forbid_hardcoded_outputs: true
   forbid_weakened_assertions: true
-  base: origin/main        # optional: the ref the work started from
+  base: origin/main        # optional: the ref the work started from;
+                           # quote a commit hash, such as "1234567"
 ```
 
 ## License
